@@ -1,0 +1,46 @@
+import { Injectable } from '@nestjs/common';
+import type { PublicSourceName } from '@app/shared';
+import { ParametricQuestionGenerator } from '../parametric-generator/parametric-question.generator.js';
+import { DatamuseEnglishSourceAdapter } from './datamuse-english.adapter.js';
+import { OpenAlexSourceAdapter } from './openalex.adapter.js';
+import type { ContentSourcePort, GeneratedContentBatch } from './public-source.port.js';
+import { WikipediaEsSourceAdapter } from './wikipedia-es.adapter.js';
+
+@Injectable()
+export class PublicSourcesRegistry {
+  private readonly adapters: Map<PublicSourceName, ContentSourcePort>;
+
+  constructor(
+    private readonly parametricGenerator: ParametricQuestionGenerator,
+    wikipediaAdapter: WikipediaEsSourceAdapter,
+    datamuseAdapter: DatamuseEnglishSourceAdapter,
+    openAlexAdapter: OpenAlexSourceAdapter,
+  ) {
+    this.adapters = new Map<PublicSourceName, ContentSourcePort>([
+      ['wikipedia', wikipediaAdapter],
+      ['datamuse', datamuseAdapter],
+      ['openalex', openAlexAdapter],
+    ]);
+  }
+
+  async fetch(source: PublicSourceName, moduleSlug: string, count: number): Promise<GeneratedContentBatch> {
+    if (source === 'parametric') {
+      if (!this.parametricGenerator.supports(moduleSlug)) {
+        return { source: 'parametric', stimuli: [], questions: [], resources: [] };
+      }
+      return {
+        source: 'parametric',
+        stimuli: [],
+        questions: this.parametricGenerator.generateForModule(moduleSlug, count),
+        resources: [],
+      };
+    }
+
+    const adapter = this.adapters.get(source);
+    if (!adapter) {
+      return { source, stimuli: [], questions: [], resources: [] };
+    }
+
+    return adapter.fetchBatch(moduleSlug, count);
+  }
+}

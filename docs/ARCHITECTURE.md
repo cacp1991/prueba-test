@@ -1,123 +1,32 @@
-# Arquitectura del Proyecto — Monolito Modular + Arquitectura Limpia
+# Arquitectura del Proyecto — Saber Pro Simulator (Monolito Modular + Clean Architecture)
 
-Este repositorio utiliza un **monorepo con npm workspaces** (`Opción A mejorada`) que agrupa el frontend (**Angular 22**), el backend (**NestJS 12**), los contratos compartidos (`@app/shared`), la configuración local de **Supabase** y el pipeline de CI.
+Este repositorio utiliza un **monorepo con npm workspaces** (`Opción A mejorada`) con **Angular 22**, **NestJS 12**, **Supabase** y el paquete de contratos compartidos `@app/shared`.
 
-## Estructura de carpetas
+## Módulos de negocio implementados
 
-```text
-.
-├── .github/
-│   └── workflows/
-│       └── ci.yml                  # Build, lint y tests (unit + E2E) en CI
-├── apps/
-│   ├── api/                        # Backend NestJS 12 (Monolito modular)
-│   │   ├── src/
-│   │   │   ├── config/             # Validación de variables de entorno (Zod)
-│   │   │   ├── integrations/       # Integraciones externas (pagos, SMTP, OAuth...)
-│   │   │   ├── shared/             # Kernel transversal (domain, application, infrastructure)
-│   │   │   │   ├── domain/
-│   │   │   │   │   ├── entities/
-│   │   │   │   │   ├── errors/
-│   │   │   │   │   └── value-objects/
-│   │   │   │   ├── application/
-│   │   │   │   │   ├── ports/
-│   │   │   │   │   └── results/
-│   │   │   │   └── infrastructure/
-│   │   │   │       ├── decorators/     # @CurrentUser()
-│   │   │   │       ├── filters/        # GlobalExceptionFilter
-│   │   │   │       ├── guards/         # SupabaseAuthGuard
-│   │   │   │       ├── interceptors/   # ResponseTransformInterceptor
-│   │   │   │       ├── logger/         # ConsoleLogger estructurado (JSON en prod)
-│   │   │   │       └── supabase/       # SupabaseModule & SupabaseService
-│   │   │   ├── modules/            # Contextos delimitados (feature modules)
-│   │   │   │   └── health/         # Módulo de referencia con 4 capas
-│   │   │   │       ├── domain/
-│   │   │   │       │   ├── entities/
-│   │   │   │       │   ├── repositories/
-│   │   │   │       │   └── value-objects/
-│   │   │   │       ├── application/
-│   │   │   │       │   ├── dto/
-│   │   │   │       │   ├── ports/
-│   │   │   │       │   └── use-cases/
-│   │   │   │       ├── infrastructure/
-│   │   │   │       │   ├── adapters/
-│   │   │   │       │   └── mappers/
-│   │   │   │       ├── presentation/
-│   │   │   │       │   ├── controllers/
-│   │   │   │       │   └── dto/
-│   │   │   │       └── health.module.ts
-│   │   │   ├── app.module.ts       # Config, Throttler, Supabase y módulos de negocio
-│   │   │   ├── app.setup.ts        # Helmet, CORS, /api/v1, Pipes, Filters, Swagger
-│   │   │   └── main.ts
-│   │   └── test/
-│   │       └── app.e2e-spec.ts     # Pruebas E2E usando configureApp()
-│   │
-│   └── web/                        # Frontend Angular 22 (Standalone)
-│       ├── eslint.config.mjs       # ESLint + angular-eslint + límites de Clean Architecture
-│       ├── proxy.conf.json         # Proxy local /api -> http://localhost:3000
-│       └── src/
-│           ├── app/
-│           │   ├── core/           # Singletons: config, auth, guards, interceptors, layout
-│           │   ├── shared/         # Componentes UI reutilizables, pipes, directivas, utils
-│           │   ├── features/       # Módulos funcionales en Arquitectura Limpia
-│           │   │   └── home/
-│           │   │       ├── domain/
-│           │   │       │   ├── models/
-│           │   │       │   └── repositories/   # Interfaces puras (sin @angular/*)
-│           │   │       ├── application/
-│           │   │       │   ├── tokens/         # InjectionToken del feature
-│           │   │       │   └── use-cases/
-│           │   │       ├── infrastructure/
-│           │   │       │   ├── adapters/
-│           │   │       │   └── mappers/
-│           │   │       ├── presentation/
-│           │   │       │   ├── components/
-│           │   │       │   └── pages/
-│           │   │       └── home.routes.ts
-│           │   ├── app.config.ts
-│           │   └── app.routes.ts
-│           └── environments/
-│
-├── packages/
-│   └── shared/                     # Contratos TypeScript compartidos (@app/shared)
-├── supabase/                       # Configuración, migraciones y seed de Supabase CLI
-└── docs/
-    ├── ARCHITECTURE.md
-    └── adr/
-        └── 0001-monolith-clean-architecture.md
-```
+### Backend (`apps/api/src/modules/`)
+Cada módulo implementa las 4 capas de Arquitectura Limpia (`domain`, `application`, `infrastructure`, `presentation`):
+- **`health`**: monitoreo `/api/v1/health`.
+- **`auth`**: sincronización y actualización de perfiles (`/api/v1/auth/me`).
+- **`exam-modules`**: catálogo de los 9 módulos y estadísticas por usuario (`/api/v1/modules`, `/api/v1/modules/:slug`).
+- **`attempts`**: generación aleatoria (`ExamRandomizerService`), autoguardado, calificación (opción múltiple + ensayo), revisión y descarga PDF (`/api/v1/attempts/**`).
+- **`history`**: historial filtrable, KPIs y repetición (`retry_full` / `retry_incorrect`) vinculada mediante `parent_attempt_id` (`/api/v1/history/**`).
+- **`content-ingestion`**: ingesta JSON masiva y sincronización desde fuentes abiertas/paramétricas (protegido con `AdminRoleGuard`).
 
-## Regla de dependencia (Clean Architecture)
+### Integraciones (`apps/api/src/integrations/`)
+- **`parametric-generator`**: generación determinista sin tokens de ítems numéricos (`razonamiento-cuantitativo`, `formulacion-proyectos`, `pensamiento-cientifico`).
+- **`essay-evaluator`**: rúbrica heurística local de 3 dimensiones para *Comunicación Escrita* (`forma_expresion`, `planteamiento_definido`, `organizacion_texto`).
+- **`pdf-report`**: generación de reportes PDF multipágina con `pdfkit`.
+- **`public-sources`**: adaptadores abiertos (`WikipediaEsSourceAdapter`, `DatamuseEnglishSourceAdapter`, `OpenAlexSourceAdapter`) y `PublicSourcesRegistry`.
 
-Las dependencias siempre apuntan **hacia adentro**:
+### Frontend (`apps/web/src/app/features/`)
+Con dominio 100% puro verificado por ESLint (`no-restricted-imports` en `apps/web/eslint.config.mjs`):
+- **`auth`**: Login (Email + Google OAuth), Registro (SMTP), Recuperación, Reset y Callback OAuth.
+- **`dashboard`**: tarjetas de los 9 módulos con filtros por categoría y progreso del estudiante.
+- **`exam`**: ejecutor de examen (panel dividido, cronómetro, mapa de preguntas, autoguardado, editor de ensayo) + revisión inmediata en el mismo módulo y descarga PDF.
+- **`history`**: filtros (módulo, baja calificación `< 60%`), métricas globales, descarga PDF y repetición completa o de preguntas falladas.
 
-```text
-presentation ──▶ application ──▶ domain ◀── infrastructure
-```
-
-- **Domain**: TypeScript puro. Sin imports de NestJS, Angular, RxJS ni Supabase. En `apps/web`, esto se valida automáticamente con ESLint (`no-restricted-imports` en [eslint.config.mjs](file:///d:/prueba%20test/apps/web/eslint.config.mjs)).
-- **Application**: Casos de uso que orquestan entidades y puertos del dominio. En Angular, los `InjectionToken` viven en `application/tokens/`.
-- **Infrastructure**: Implementaciones concretas (adaptadores HTTP/Supabase, mappers, filtros, guards, interceptores, decoradores, logger).
-- **Presentation**: Controladores NestJS (con Swagger y DTOs validados) / páginas y componentes Angular. No acceden directamente a Supabase ni contienen lógica de negocio.
-
-## Estándares de API y seguridad
-
-- **Prefijo y versionado**: todas las rutas se exponen bajo `/api/v1` (por ejemplo, `GET /api/v1/health`).
-- **Documentación OpenAPI (Swagger)**: disponible en `http://localhost:3000/api/docs` en desarrollo.
-- **Seguridad base**: `helmet` para cabeceras HTTP, `@nestjs/throttler` (`100 req / 60 s`) global y `ValidationPipe` estricto (`whitelist`, `forbidNonWhitelisted`, `transform`).
-- **Observabilidad**: logger estructurado en `apps/api/src/shared/infrastructure/logger/logger.config.ts` (formato JSON en producción).
-- **Proxy local en Angular**: `proxy.conf.json` reenvía `/api` a `http://localhost:3000`, evitando problemas de CORS en desarrollo y replicando el esquema de reverse proxy de producción.
-- **Tipado de Supabase**: cuando tengas Supabase local corriendo, genera tipos con `npm run supabase:types` hacia `packages/shared/src/database.types.ts`.
-
-## Reglas del monolito modular
-
-1. Cada módulo en `apps/api/src/modules/<feature>` representa un contexto delimitado.
-2. Un módulo **no** debe importar repositorios ni adaptadores internos de otro módulo; la comunicación entre módulos ocurre mediante sus **casos de uso / puertos exportados**.
-3. Las integraciones con proveedores externos transversales (SMTP, pagos, OAuth, etc.) viven en `apps/api/src/integrations/`.
-4. Los tipos DTO compartidos entre backend y frontend viven en `packages/shared` (`@app/shared`).
-5. Las migraciones de base de datos se versionan en `supabase/migrations/`.
-6. Mantener `SUPABASE_SERVICE_ROLE_KEY` **exclusivamente** en el backend (`apps/api/.env`). El frontend solo usa `SUPABASE_ANON_KEY`.
-
-## Decisiones de arquitectura (ADR)
-
-- [ADR 0001 — Monolito Modular con Clean Architecture sobre npm workspaces](adr/0001-monolith-clean-architecture.md)
+## Base de datos y seguridad (`supabase/`)
+- **Migración**: [supabase/migrations/20261221000001_initial_schema.sql](file:///d:/prueba%20test/supabase/migrations/20261221000001_initial_schema.sql) (10 tablas, índices, triggers `handle_new_user` / `set_updated_at` y políticas RLS).
+- **Semilla**: [supabase/seed.sql](file:///d:/prueba%20test/supabase/seed.sql) (9 módulos, competencias, ítems 100% originales con explicaciones completas y recursos públicos).
+- **Anti-trampa**: `stimuli`, `questions` y `question_options` no tienen política de lectura directa para clientes; se consultan únicamente desde NestJS usando `service_role`, omitiendo `isCorrect` y `explanation` mientras `status === 'in_progress'`.

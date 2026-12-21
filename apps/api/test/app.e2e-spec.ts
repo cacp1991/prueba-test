@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
 
-describe('HealthController (e2e)', () => {
+describe('Saber Pro API (e2e)', () => {
   let app: INestApplication<App>;
 
   beforeAll(async () => {
@@ -29,5 +29,11 @@ describe('HealthController (e2e)', () => {
     expect(response.body.data.service).toBe('api');
     expect(response.body.data.status).toBeDefined();
     expect(response.body.timestamp).toBeDefined();
+  });
+
+  it('rejects unauthenticated requests to protected endpoints with 401', async () => {
+    await request(app.getHttpServer()).get('/api/v1/auth/me').expect(401);
+    await request(app.getHttpServer()).get('/api/v1/modules').expect(401);
+    await request(app.getHttpServer()).get('/api/v1/history').expect(401);
   });
 });

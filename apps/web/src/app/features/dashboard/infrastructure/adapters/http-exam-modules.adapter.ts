@@ -1,0 +1,20 @@
+import { HttpClient } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+import type { ApiResponse, ExamModuleSummaryDto } from '@app/shared';
+import { firstValueFrom } from 'rxjs';
+import { APP_CONFIG } from '../../../../core/config/app-config.token';
+import type { ExamModuleSummary } from '../../domain/models/exam-module.model';
+import type { ExamModulesRepository } from '../../domain/repositories/exam-modules.repository';
+
+@Injectable()
+export class HttpExamModulesAdapter implements ExamModulesRepository {
+  private readonly http = inject(HttpClient);
+  private readonly config = inject(APP_CONFIG);
+
+  async listModules(): Promise<ExamModuleSummary[]> {
+    const response = await firstValueFrom(
+      this.http.get<ApiResponse<ExamModuleSummaryDto[]>>(`${this.config.apiBaseUrl}/modules`),
+    );
+    return response.data;
+  }
+}

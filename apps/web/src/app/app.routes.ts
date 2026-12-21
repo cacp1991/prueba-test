@@ -1,12 +1,40 @@
 import type { Routes } from '@angular/router';
+import { authGuard } from './core/guards/auth.guard';
+import { AppShellComponent } from './core/layout/app-shell.component';
 
 export const routes: Routes = [
   {
+    path: 'auth',
+    loadChildren: () => import('./features/auth/auth.routes').then((m) => m.AUTH_ROUTES),
+  },
+  {
     path: '',
-    loadChildren: () => import('./features/home/home.routes').then((m) => m.HOME_ROUTES),
+    component: AppShellComponent,
+    canActivate: [authGuard],
+    children: [
+      {
+        path: 'dashboard',
+        loadChildren: () =>
+          import('./features/dashboard/dashboard.routes').then((m) => m.DASHBOARD_ROUTES),
+      },
+      {
+        path: 'exams',
+        loadChildren: () => import('./features/exam/exam.routes').then((m) => m.EXAM_ROUTES),
+      },
+      {
+        path: 'history',
+        loadChildren: () =>
+          import('./features/history/history.routes').then((m) => m.HISTORY_ROUTES),
+      },
+      {
+        path: '',
+        redirectTo: 'dashboard',
+        pathMatch: 'full',
+      },
+    ],
   },
   {
     path: '**',
-    redirectTo: '',
+    redirectTo: 'dashboard',
   },
 ];

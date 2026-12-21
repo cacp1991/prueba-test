@@ -1,12 +1,23 @@
-# Angular + NestJS + Supabase — Monolito Modular (Clean Architecture)
+# Saber Pro Practice & Exam Simulator — 9 Módulos
 
-Entorno base con estándar empresarial (**Opción A mejorada**: `npm workspaces` + monolito modular + Arquitectura Limpia) listo para iniciar desarrollo.
+Plataforma SaaS / pública de simulación y práctica para **Saber Pro** construida sobre un **monolito modular con Arquitectura Limpia** (**Angular 22 + NestJS 12 + Supabase + `@app/shared`**).
+
+## Capacidades principales
+
+- **Autenticación Supabase Auth**: Email/Contraseña con verificación **SMTP**, recuperación de contraseña y **Google OAuth**.
+- **9 Módulos de evaluación**: Lectura Crítica, Razonamiento Cuantitativo, Competencias Ciudadanas, Inglés CEFR A1–B2, Comunicación Escrita (ensayo argumentativo con rúbrica de 3 dimensiones), Diseño de Software, Formulación/Evaluación/Gestión de Proyectos, Pensamiento Científico y Simulacro Integral.
+- **Motor aleatorio y alimentación sin gastar tokens pagos**:
+  - Selección aleatoria no repetitiva con agrupación coherente de lecturas/casos y mezcla de opciones A–D.
+  - Generador paramétrico determinista para módulos cuantitativos, proyectos y estadística.
+  - Conectores de fuentes públicas abiertas (Wikipedia ES, Datamuse, OpenAlex) e importador masivo JSON (`/api/v1/content-ingestion/import`, admin).
+- **Revisión inmediata y PDF**: validación en el mismo módulo con explicaciones de respuestas correctas, distractores y recursos públicos (`reading`, `video`, `audio`, `forum`), más descarga en **PDF** (`pdfkit`).
+- **Módulo de Historial y Repetición**: filtros por módulo y calificación baja (`< 60%`), repetición completa o **solo de preguntas falladas** con comparativa de mejora (`intento anterior → nuevo`).
 
 ## Requisitos
 
 - **Node.js** `>= 20.19.0`
 - **npm** `>= 10.0.0`
-- **Docker** (requerido solo si vas a levantar Supabase localmente con `supabase start`)
+- **Docker Desktop** (solo si usas Supabase local)
 
 ## Configuración inicial
 
@@ -14,61 +25,55 @@ Entorno base con estándar empresarial (**Opción A mejorada**: `npm workspaces`
    ```powershell
    npm install
    ```
-
-2. **Configurar variables de entorno:**
-   - Copia `apps/api/.env.example` a `apps/api/.env`.
-   - Configura `supabaseUrl` y `supabaseAnonKey` en `apps/web/src/environments/environment.development.ts`.
-
-3. **Compilar los contratos compartidos (`@app/shared`):**
+2. **Levantar Supabase local y aplicar esquema + semilla de los 9 módulos:**
+   ```powershell
+   npx supabase start
+   npx supabase db reset
+   npx supabase status
+   ```
+   *(El servidor SMTP local de pruebas queda en `http://127.0.0.1:54324`.)*
+3. **Variables de entorno:**
+   - Copia `apps/api/.env.example` a `apps/api/.env` y completa `SUPABASE_URL`, `SUPABASE_ANON_KEY` y `SUPABASE_SERVICE_ROLE_KEY`.
+   - Completa `supabaseUrl` y `supabaseAnonKey` en `apps/web/src/environments/environment.development.ts`.
+4. **Compilar contratos compartidos (`@app/shared`):**
    ```powershell
    npm run build --workspace=packages/shared
    ```
 
-## Cómo iniciar Backend, Frontend y Supabase
+## Cómo iniciar Backend y Frontend
 
-> **Nota para Windows PowerShell**: si tu instalación de Node tiene `npm.ps1.cmd` en lugar de `npm.cmd`, usa los comandos directos con `--workspace=...` (abajo). Para habilitar también los scripts compuestos del `package.json` raíz (`npm run dev`, `npm run build`, `npm run lint`), puedes ejecutar una vez `npm config set script-shell "powershell.exe"` o reparar Node.js para restaurar `npm.cmd`.
+> **Nota para Windows PowerShell**: usa los comandos directos con `--workspace=...` si tu instalación de Node tiene `npm.ps1.cmd` en lugar de `npm.cmd`.
 
-### 1. Supabase local (opcional, requiere Docker Desktop activo)
-```powershell
-npx supabase start
-npx supabase status
-```
-
-### 2. Backend — NestJS (Terminal 1)
+### Backend — NestJS (Terminal 1)
 ```powershell
 npm run start:dev --workspace=apps/api
 ```
 - API Health: `http://localhost:3000/api/v1/health`
 - Swagger UI: `http://localhost:3000/api/docs`
 
-### 3. Frontend — Angular (Terminal 2)
+### Frontend — Angular (Terminal 2)
 ```powershell
 npm run start --workspace=apps/web
 ```
-- Web App: `http://localhost:4200` (el proxy reenvía `/api` → `http://localhost:3000`)
+- Aplicación Web: `http://localhost:4200` (proxy `/api` → `http://localhost:3000`)
 
-## Comandos de verificación (build, lint y tests)
+## Verificación (build, lint y tests)
 
 ```powershell
-# Compilar
 npm run build --workspace=packages/shared
 npm run build --workspace=apps/api
 npm run build --workspace=apps/web
-
-# Linter (incluye reglas de Arquitectura Limpia en Angular)
 npm run lint --workspace=apps/api
 npm run lint --workspace=apps/web
-
-# Pruebas unitarias y E2E
 npm run test --workspace=apps/api
 npm run test:e2e --workspace=apps/api
 npm run test --workspace=apps/web -- --watch=false
-
-# Generar tipos de TypeScript desde tu Supabase local
-npm run supabase:types
 ```
 
-## Documentación
+## Despliegue a producción
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Estructura completa, regla de dependencia y estándares.
-- [docs/adr/0001-monolith-clean-architecture.md](docs/adr/0001-monolith-clean-architecture.md) — Decisiones técnicas principales.
+- **Frontend (`apps/web`)**: Vercel o Cloudflare Pages (incluye [apps/web/vercel.json](apps/web/vercel.json) para rutas SPA). Configura `apiBaseUrl`, `supabaseUrl` y `supabaseAnonKey` en `apps/web/src/environments/environment.ts`.
+- **Backend (`apps/api`)**: Railway, Render o Fly.io usando [apps/api/Dockerfile](apps/api/Dockerfile) (healthcheck en `/api/v1/health`).
+- **Supabase Cloud**: ejecuta las migraciones de `supabase/migrations/`, configura un proveedor SMTP productivo (**Resend / Brevo / Postmark** con SPF/DKIM/DMARC) y habilita **Google OAuth** con tu `Redirect URL`.
+
+Consulta [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) y [docs/adr/0001-monolith-clean-architecture.md](docs/adr/0001-monolith-clean-architecture.md) para el detalle arquitectónico.
