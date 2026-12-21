@@ -14,7 +14,13 @@ import {
   SyncPublicSourceBodyDto,
 } from '../dto/import-content.dto.js';
 
-const VALID_SOURCES: PublicSourceName[] = ['parametric', 'wikipedia', 'datamuse', 'openalex'];
+const VALID_SOURCES: PublicSourceName[] = [
+  'parametric',
+  'wikipedia',
+  'datamuse',
+  'openalex',
+  'gutendex',
+];
 
 @ApiTags('Content Ingestion (Admin)')
 @ApiBearerAuth()

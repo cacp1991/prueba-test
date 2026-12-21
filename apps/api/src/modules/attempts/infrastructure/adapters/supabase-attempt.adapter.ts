@@ -1,4 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type {
   AttemptComparisonDto,
   AttemptMode,
@@ -19,6 +20,10 @@ import type {
   StimulusContentType,
   StudyResourceDto,
 } from '@app/shared';
+import {
+  AI_QUESTION_GENERATOR_PORT,
+  type AiQuestionGeneratorPort,
+} from '../../../../integrations/ai-generator/ai-generator.port.js';
 import {
   ESSAY_EVALUATOR_PORT,
   type EssayEvaluatorPort,
@@ -134,11 +139,14 @@ const OPTION_LABELS = ['A', 'B', 'C', 'D', 'E', 'F'];
 @Injectable()
 export class SupabaseAttemptsAdapter implements AttemptsRepository {
   private readonly randomizer = new ExamRandomizerService();
+  private readonly logger = new Logger(SupabaseAttemptsAdapter.name);
 
   constructor(
     private readonly supabaseService: SupabaseService,
+    private readonly configService: ConfigService,
     private readonly parametricGenerator: ParametricQuestionGenerator,
     @Inject(ESSAY_EVALUATOR_PORT) private readonly essayEvaluator: EssayEvaluatorPort,
+    @Inject(AI_QUESTION_GENERATOR_PORT) private readonly aiGenerator: AiQuestionGeneratorPort,
     @Inject(CONTENT_INGESTION_REPOSITORY) private readonly ingestionRepo: ContentIngestionRepository,
   ) {}
 
@@ -180,8 +188,8 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
     const { data: qData, error: qErr } = await questionsQuery;
     if (qErr) throw new Error(qErr.message);
 
-    const candidateRows = (qData ?? []) as QuestionRow[];
-    if (candidateRows.length === 0) {
+    let candidateRows = (qData ?? []) as QuestionRow[];
+    if (candidateRows.length === 0 && mod.slug !== 'lectura-critica') {
       throw new DomainError(
         `No hay preguntas activas disponibles para el módulo "${mod.name}".`,
         'EMPTY_QUESTION_BANK',
@@ -189,28 +197,13 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
       );
     }
 
-    const questionIds = candidateRows.map((q) => q.id);
-
-    const [optionsRes, recentAttemptsRes] = await Promise.all([
-      admin
-        .from('question_options')
-        .select('id, question_id')
-        .in('question_id', questionIds),
-      admin
-        .from('exam_attempts')
-        .select('id')
-        .eq('user_id', userId)
-        .eq('module_id', mod.id)
-        .order('created_at', { ascending: false })
-        .limit(3),
-    ]);
-
-    const optionIdsByQ = new Map<string, string[]>();
-    for (const opt of (optionsRes.data ?? []) as Array<{ id: string; question_id: string }>) {
-      const list = optionIdsByQ.get(opt.question_id) ?? [];
-      list.push(opt.id);
-      optionIdsByQ.set(opt.question_id, list);
-    }
+    const recentAttemptsRes = await admin
+      .from('exam_attempts')
+      .select('id')
+      .eq('user_id', userId)
+      .eq('module_id', mod.id)
+      .order('created_at', { ascending: false })
+      .limit(3);
 
     const recentlySeenIds = new Set<string>();
     const recentAttemptIds = ((recentAttemptsRes.data ?? []) as Array<{ id: string }>).map(
@@ -226,8 +219,77 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
       }
     }
 
+    // Auto-replenish Lectura Crítica via Layer 1 (Gutendex/OpenAlex) + Layer 2 (Gemini/Groq)
+    // when bank size < LECTURA_CRITICA_MIN_BANK_SIZE or unseen items drop below threshold.
+    const autoGenerate = this.configService.get<boolean>('LECTURA_CRITICA_AUTO_GENERATE') ?? true;
+    const minBankSize = this.configService.get<number>('LECTURA_CRITICA_MIN_BANK_SIZE') ?? 20;
+    const minUnseen = this.configService.get<number>('LECTURA_CRITICA_MIN_UNSEEN') ?? 10;
+    const unseenCount = candidateRows.filter((q) => !recentlySeenIds.has(q.id)).length;
+    const targetNeeded = Math.max(requestedCount ?? mod.default_question_count, minUnseen);
+
+    if (
+      mod.slug === 'lectura-critica' &&
+      autoGenerate &&
+      this.aiGenerator.isConfigured() &&
+      (candidateRows.length < minBankSize || unseenCount < targetNeeded)
+    ) {
+      const sources: Array<'gutendex' | 'openalex'> =
+        Math.random() < 0.5 ? ['gutendex', 'openalex'] : ['openalex', 'gutendex'];
+
+      for (const source of sources) {
+        try {
+          const result = await this.ingestionRepo.syncPublicSource(
+            source,
+            'lectura-critica',
+            1,
+            userId,
+          );
+          if (result.itemsCreated > 0) {
+            const { data: refreshed } = await admin
+              .from('questions')
+              .select('id, module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip')
+              .eq('is_active', true)
+              .eq('module_id', mod.id);
+            candidateRows = (refreshed ?? []) as QuestionRow[];
+            break;
+          }
+        } catch (err) {
+          this.logger.warn(
+            `Auto-replenish via ${source} failed for lectura-critica: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
+    }
+
+    if (candidateRows.length === 0) {
+      throw new DomainError(
+        `No hay preguntas activas disponibles para el módulo "${mod.name}".`,
+        'EMPTY_QUESTION_BANK',
+        400,
+      );
+    }
+
+    const questionIds = candidateRows.map((q) => q.id);
+
+    const optionsRes = await admin
+      .from('question_options')
+      .select('id, question_id')
+      .in('question_id', questionIds);
+
+    const optionIdsByQ = new Map<string, string[]>();
+    for (const opt of (optionsRes.data ?? []) as Array<{ id: string; question_id: string }>) {
+      const list = optionIdsByQ.get(opt.question_id) ?? [];
+      list.push(opt.id);
+      optionIdsByQ.set(opt.question_id, list);
+    }
+
+    const defaultModuleCount =
+      mod.slug === 'lectura-critica'
+        ? Math.max(mod.default_question_count, minBankSize)
+        : mod.default_question_count;
+
     const targetCount = Math.min(
-      requestedCount ?? mod.default_question_count,
+      requestedCount ?? defaultModuleCount,
       candidateRows.length,
     );
 

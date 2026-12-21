@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { PublicSourceName } from '@app/shared';
 import { ParametricQuestionGenerator } from '../parametric-generator/parametric-question.generator.js';
 import { DatamuseEnglishSourceAdapter } from './datamuse-english.adapter.js';
+import { GutendexSourceAdapter } from './gutendex.adapter.js';
 import { OpenAlexSourceAdapter } from './openalex.adapter.js';
 import type { ContentSourcePort, GeneratedContentBatch } from './public-source.port.js';
 import { WikipediaEsSourceAdapter } from './wikipedia-es.adapter.js';
@@ -15,11 +16,13 @@ export class PublicSourcesRegistry {
     wikipediaAdapter: WikipediaEsSourceAdapter,
     datamuseAdapter: DatamuseEnglishSourceAdapter,
     openAlexAdapter: OpenAlexSourceAdapter,
+    gutendexAdapter: GutendexSourceAdapter,
   ) {
     this.adapters = new Map<PublicSourceName, ContentSourcePort>([
       ['wikipedia', wikipediaAdapter],
       ['datamuse', datamuseAdapter],
       ['openalex', openAlexAdapter],
+      ['gutendex', gutendexAdapter],
     ]);
   }
 

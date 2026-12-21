@@ -1,7 +1,12 @@
 import type { DifficultyLevel, QuestionType, StimulusContentType } from './attempts.contracts.js';
 import type { ResourceType } from './modules.contracts.js';
 
-export type PublicSourceName = 'parametric' | 'wikipedia' | 'datamuse' | 'openalex';
+export type PublicSourceName =
+  | 'parametric'
+  | 'wikipedia'
+  | 'datamuse'
+  | 'openalex'
+  | 'gutendex';
 
 export interface ImportQuestionOptionDto {
   label: string;
