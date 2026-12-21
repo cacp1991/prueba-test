@@ -5,6 +5,7 @@ import {
   effect,
   inject,
   signal,
+  untracked,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../../../core/auth/services/auth.service';
@@ -839,7 +840,7 @@ export class DashboardPage {
       const initialized = this.authService.initialized();
       const authenticated = this.authService.isAuthenticated();
       if (!initialized) return;
-      void this.loadDashboard(authenticated);
+      untracked(() => void this.loadDashboard(authenticated));
     });
   }
 
