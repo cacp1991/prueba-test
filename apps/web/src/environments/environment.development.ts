@@ -1,6 +1,6 @@
 export const environment = {
   production: false,
   apiBaseUrl: '/api/v1',
-  supabaseUrl: 'http://127.0.0.1:54321',
-  supabaseAnonKey: '',
+  supabaseUrl: 'https://oyxtkkxkysmesygbokeq.supabase.co',
+  supabaseAnonKey: 'sb_publishable_r-LQded9tL8j4WTYouW8Lg_olM2ZAQR',
 };
