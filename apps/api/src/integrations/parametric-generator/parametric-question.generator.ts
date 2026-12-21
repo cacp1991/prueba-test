@@ -25,7 +25,7 @@ export class ParametricQuestionGenerator {
     return (
       moduleSlug === 'razonamiento-cuantitativo' ||
       moduleSlug === 'formulacion-proyectos' ||
-      moduleSlug === 'pensamiento-cientifico'
+      moduleSlug === 'formulacion-proyectos-ingenieria'
     );
   }
 
@@ -40,9 +40,9 @@ export class ParametricQuestionGenerator {
         results.push(
           i % 2 === 0 ? this.buildBreakEvenQuestion() : this.buildEvmIndicatorQuestion(),
         );
-      } else if (moduleSlug === 'pensamiento-cientifico') {
+      } else if (moduleSlug === 'formulacion-proyectos-ingenieria') {
         results.push(
-          i % 2 === 0 ? this.buildMedianVsMeanQuestion() : this.buildPermutationQuestion(),
+          i % 2 === 0 ? this.buildCpmDurationQuestion() : this.buildEngineeringCostStructureQuestion(),
         );
       }
     }
@@ -239,90 +239,100 @@ export class ParametricQuestionGenerator {
     };
   }
 
-  private buildMedianVsMeanQuestion(): ImportQuestionDto {
-    const base = randomInt(2, 5);
-    const values = [base, base, base + 1, base + 1, base * 8];
-    const sum = values.reduce((acc, v) => acc + v, 0);
-    const mean = roundTo(sum / values.length, 1);
-    const median = values[2]!;
-    const range = values[4]! - values[0]!;
+  private buildCpmDurationQuestion(): ImportQuestionDto {
+    const durA = randomInt(2, 5);
+    const durB = randomInt(4, 8);
+    const durC = randomInt(2, 5);
+    const durD = randomInt(3, 6);
+    const durE = randomInt(2, 4);
+    const path1 = durA + durB + durE;
+    const path2 = durA + durC + durD + durE;
+    const criticalDuration = Math.max(path1, path2);
+    const shorterDuration = Math.min(path1, path2);
+    const slack = criticalDuration - shorterDuration;
+    const criticalLabel = path1 >= path2 ? 'A–B–E' : 'A–C–D–E';
+    const otherLabel = path1 >= path2 ? 'A–C–D–E' : 'A–B–E';
+    const sumAll = durA + durB + durC + durD + durE;
 
     return {
-      competencyName: 'Análisis estadístico',
+      competencyName: 'Formulación y evaluación metodológica',
       questionType: 'single_choice',
-      difficulty: 'low',
+      difficulty: 'medium',
       origin: 'parametric',
-      fingerprint: makeFingerprint('pc-med', values.join('-')),
-      promptMarkdown: `Los tiempos de respuesta (en segundos) de cinco solicitudes fueron: **${values.join(', ')}**. ¿Qué medida representa mejor el valor típico sin distorsión por el dato atípico?`,
-      generalExplanation: `La media aritmética (${mean} s) se desplaza hacia arriba por el valor extremo (${values[4]} s), mientras la mediana (${median} s) es robusta frente a valores atípicos.`,
-      studyTip: 'Con datos fuertemente asimétricos o outliers, prefiere la mediana.',
+      fingerprint: makeFingerprint('fpi-cpm', `${durA}-${durB}-${durC}-${durD}-${durE}`),
+      promptMarkdown: `Un proyecto de ingeniería presenta las siguientes actividades (semanas): **A** (${durA}, sin precedentes), **B** (${durB}, precede A), **C** (${durC}, precede A), **D** (${durD}, precede C) y **E** (${durE}, precede B y D). ¿Cuál es la ruta crítica y su duración total?`,
+      generalExplanation: `Ruta A–B–E = ${durA} + ${durB} + ${durE} = ${path1} semanas. Ruta A–C–D–E = ${durA} + ${durC} + ${durD} + ${durE} = ${path2} semanas. La ruta crítica es la de mayor duración: ${criticalLabel} (${criticalDuration} semanas${slack > 0 ? `, holgura de ${slack} semanas en la otra ruta` : ', ambas rutas son críticas'}).`,
+      studyTip: 'La ruta crítica siempre corresponde al camino más largo en la red AON/CPM.',
       options: [
         {
           label: 'A',
-          contentMarkdown: `La mediana (${median} s).`,
+          contentMarkdown: `${criticalLabel} (${criticalDuration} semanas).`,
           isCorrect: true,
-          explanation: `Correcta: al ordenar los datos, el valor central (${median} s) no se distorsiona por ${values[4]} s.`,
+          explanation: `Correcta: ${criticalLabel} es el camino de mayor duración en la red (${criticalDuration} semanas).`,
         },
         {
           label: 'B',
-          contentMarkdown: `La media aritmética (${mean} s).`,
+          contentMarkdown: `${otherLabel} (${Math.max(1, shorterDuration === criticalDuration ? shorterDuration - 2 : shorterDuration)} semanas).`,
           isCorrect: false,
-          explanation: `El dato extremo (${values[4]} s) eleva artificialmente el promedio.`,
+          explanation: `Corresponde a una ruta más corta o subestima el camino que determina el plazo mínimo.`,
         },
         {
           label: 'C',
-          contentMarkdown: `El rango (${range} s).`,
+          contentMarkdown: `A–B–C–D–E (${sumAll} semanas).`,
           isCorrect: false,
-          explanation: `El rango mide dispersión total, no tendencia central.`,
+          explanation: `Suma todas las actividades en serie ignorando que B y C–D se ejecutan en paralelo.`,
         },
         {
           label: 'D',
-          contentMarkdown: `El máximo (${values[4]} s).`,
+          contentMarkdown: `${criticalLabel} (${criticalDuration + 3} semanas).`,
           isCorrect: false,
-          explanation: `Es precisamente el valor atípico que distorsiona el análisis.`,
+          explanation: `Sobrestima la suma exacta de las duraciones sobre la ruta crítica.`,
         },
       ],
     };
   }
 
-  private buildPermutationQuestion(): ImportQuestionDto {
-    const n = randomInt(4, 6);
-    const factorial = (k: number): number => (k <= 1 ? 1 : k * factorial(k - 1));
-    const correct = factorial(n);
+  private buildEngineeringCostStructureQuestion(): ImportQuestionDto {
+    const fixedCostM = randomInt(8, 20);
+    const variablePerUnit = randomInt(20, 45) * 1000;
+    const units = randomInt(200, 600);
+    const totalCost = fixedCostM * 1_000_000 + variablePerUnit * units;
+    const variableOnly = variablePerUnit * units;
+    const unitTotalCost = Math.round(totalCost / units);
 
     return {
-      competencyName: 'Modelación y probabilidad',
+      competencyName: 'Formulación y evaluación metodológica',
       questionType: 'single_choice',
-      difficulty: 'medium',
+      difficulty: 'low',
       origin: 'parametric',
-      fingerprint: makeFingerprint('pc-perm', `${n}`),
-      promptMarkdown: `¿De cuántas formas distintas pueden ordenarse **${n} proyectos diferentes** en una agenda secuencial de presentación sin repetir turnos?`,
-      generalExplanation: `Al importar el orden y utilizar todos los elementos sin repetición, se calcula una permutación: ${n}! = ${correct}.`,
-      studyTip: 'Si el orden importa usa permutaciones (n!); si no importa usa combinaciones.',
+      fingerprint: makeFingerprint('fpi-cost', `${fixedCostM}-${variablePerUnit}-${units}`),
+      promptMarkdown: `Una línea de producción requiere costos fijos mensuales de **$${fixedCostM}.000.000** y un costo variable unitario de **$${variablePerUnit.toLocaleString('es-CO')}**. Si en un mes fabrica **${units} unidades**, ¿cuál es el costo total mensual?`,
+      generalExplanation: `Costo Total = Costos Fijos + (Costo Variable Unitario × Cantidad) = $${(fixedCostM * 1_000_000).toLocaleString('es-CO')} + ($${variablePerUnit.toLocaleString('es-CO')} × ${units}) = $${totalCost.toLocaleString('es-CO')}.`,
+      studyTip: 'Recuerda sumar los costos fijos una sola vez, no multiplicarlos por el número de unidades.',
       options: [
         {
           label: 'A',
-          contentMarkdown: `${correct} formas`,
+          contentMarkdown: `$${totalCost.toLocaleString('es-CO')}`,
           isCorrect: true,
-          explanation: `Correcta: ${n}! = ${correct} ordenamientos posibles.`,
+          explanation: `Correcta: suma los costos fijos mensuales más los costos variables de las ${units} unidades.`,
         },
         {
           label: 'B',
-          contentMarkdown: `${n * n} formas`,
+          contentMarkdown: `$${variableOnly.toLocaleString('es-CO')}`,
           isCorrect: false,
-          explanation: `Corresponde a n², no al factorial sin repetición.`,
+          explanation: `Omite los costos fijos mensuales de $${fixedCostM}.000.000.`,
         },
         {
           label: 'C',
-          contentMarkdown: `${n * (n - 1)} formas`,
+          contentMarkdown: `$${unitTotalCost.toLocaleString('es-CO')}`,
           isCorrect: false,
-          explanation: `Solo elige los dos primeros turnos, omitiendo el resto.`,
+          explanation: `Corresponde al costo medio por unidad, no al costo total del mes.`,
         },
         {
           label: 'D',
-          contentMarkdown: `${factorial(n + 1)} formas`,
+          contentMarkdown: `$${(totalCost + fixedCostM * 1_000_000).toLocaleString('es-CO')}`,
           isCorrect: false,
-          explanation: `Corresponde a (${n + 1})! en lugar de ${n}!.`,
+          explanation: `Duplica innecesariamente los costos fijos del periodo.`,
         },
       ],
     };

@@ -10,6 +10,7 @@ import type {
   CompetencyBreakdownDto,
   DifficultyLevel,
   EssayEvaluationDto,
+  ModuleCategory,
   QuestionType,
   ResourceType,
   ReviewedOptionDto,
@@ -42,6 +43,7 @@ interface ModuleRow {
   id: string;
   slug: string;
   name: string;
+  category: ModuleCategory;
   supports_essay: boolean;
   default_question_count: number;
   default_duration_minutes: number;
@@ -148,7 +150,7 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
     const admin = this.supabaseService.getAdminClient();
     const { data: modData, error: modErr } = await admin
       .from('exam_modules')
-      .select('id, slug, name, supports_essay, default_question_count, default_duration_minutes')
+      .select('id, slug, name, category, supports_essay, default_question_count, default_duration_minutes')
       .eq('slug', moduleSlug)
       .eq('is_active', true)
       .maybeSingle();
@@ -169,16 +171,11 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
     }
 
     // Fetch candidate questions (integral module draws from all non-essay active modules)
-    let questionsQuery = admin
+    const questionsQuery = admin
       .from('questions')
       .select('id, module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip')
-      .eq('is_active', true);
-
-    if (mod.slug === 'simulacro-integral') {
-      questionsQuery = questionsQuery.neq('question_type', 'essay');
-    } else {
-      questionsQuery = questionsQuery.eq('module_id', mod.id);
-    }
+      .eq('is_active', true)
+      .eq('module_id', mod.id);
 
     const { data: qData, error: qErr } = await questionsQuery;
     if (qErr) throw new Error(qErr.message);
@@ -477,7 +474,7 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
     const attempt = attemptData as AttemptRow;
     const { data: modData, error: modErr } = await admin
       .from('exam_modules')
-      .select('id, slug, name, supports_essay, default_question_count, default_duration_minutes')
+      .select('id, slug, name, category, supports_essay, default_question_count, default_duration_minutes')
       .eq('id', attempt.module_id)
       .single();
 
@@ -596,6 +593,7 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
       moduleId: mod.id,
       moduleSlug: mod.slug,
       moduleName: mod.name,
+      moduleCategory: mod.category,
       supportsEssay: mod.supports_essay,
       parentAttemptId: attempt.parent_attempt_id,
       mode: attempt.mode,
@@ -724,6 +722,7 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
       moduleId: mod.id,
       moduleSlug: mod.slug,
       moduleName: mod.name,
+      moduleCategory: mod.category,
       supportsEssay: mod.supports_essay,
       parentAttemptId: attempt.parent_attempt_id,
       mode: attempt.mode,

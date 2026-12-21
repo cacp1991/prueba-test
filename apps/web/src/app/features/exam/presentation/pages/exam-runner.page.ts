@@ -9,6 +9,11 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { SaberIconComponent } from '../../../../shared/ui/saber-icon.component';
+import {
+  computeStimulusRangeLabel,
+  parseStimulusBlocks,
+} from '../../../../shared/utils/stimulus-blocks.util';
 import {
   DownloadAttemptPdfUseCase,
   GetAttemptUseCase,
@@ -27,17 +32,20 @@ import { ExamReviewComponent } from '../components/exam-review.component';
 @Component({
   selector: 'app-exam-runner-page',
   standalone: true,
-  imports: [FormsModule, RouterLink, ExamReviewComponent],
+  imports: [FormsModule, RouterLink, ExamReviewComponent, SaberIconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (loading()) {
-      <section class="page-container">
-        <div class="card state-box">Preparando tu prueba aleatoria...</div>
+      <section class="workspace-container">
+        <div class="card state-box">Preparando tu prueba...</div>
       </section>
     } @else if (error(); as err) {
-      <section class="page-container">
+      <section class="workspace-container">
         <div class="alert alert-error" role="alert">{{ err }}</div>
-        <a routerLink="/dashboard" class="btn btn-secondary">Volver a los 9 módulos</a>
+        <a routerLink="/dashboard" class="btn btn-outline">
+          <app-saber-icon name="arrow-left" [size]="15" />
+          <span>Volver a mis materias</span>
+        </a>
       </section>
     } @else if (review(); as completedReview) {
       <app-exam-review
@@ -48,52 +56,99 @@ import { ExamReviewComponent } from '../components/exam-review.component';
         (startNewRandom)="onStartNewRandom()"
       />
     } @else if (session(); as activeSession) {
-      <section class="page-container exam-layout">
-        <header class="card exam-topbar">
+      <section class="workspace-container">
+        <a routerLink="/dashboard" class="back-link">
+          <app-saber-icon name="arrow-left" [size]="15" />
+          <span>Volver a mis materias</span>
+        </a>
+
+        <header class="workspace-header">
           <div>
-            <span class="badge badge-generic">{{ activeSession.moduleName }}</span>
-            <h1>
-              Pregunta {{ currentIndex() + 1 }} de {{ activeSession.questions.length }}
-            </h1>
+            <span class="eyebrow">
+              {{ activeSession.moduleCategory === 'specific' ? 'COMPETENCIA ESPECÍFICA' : 'COMPETENCIA GENÉRICA' }}
+            </span>
+            <h1>{{ activeSession.moduleName }}</h1>
+            <p class="subtitle">Lee con calma. Cada pregunta es una oportunidad.</p>
           </div>
 
-          <div class="topbar-right">
-            <div class="timer" [class.low]="remainingSeconds() < 120">
-              {{ formattedTimer() }}
-            </div>
-            <button
-              type="button"
-              class="btn btn-primary"
-              [disabled]="submitting()"
-              (click)="submitExam()"
-            >
-              {{ submitting() ? 'Calificando...' : 'Finalizar y validar' }}
-            </button>
+          <div class="timer-pill" [class.low]="remainingSeconds() < 120">
+            <app-saber-icon name="clock" [size]="17" />
+            <span>{{ formattedTimer() }}</span>
           </div>
         </header>
 
         @if (currentQuestion(); as q) {
-          <div class="exam-body" [class.has-stimulus]="q.stimulus !== null">
-            @if (q.stimulus; as st) {
-              <aside class="card stimulus-panel">
-                <h2>{{ st.title }}</h2>
-                <div class="stimulus-content">{{ st.bodyMarkdown }}</div>
-                @if (st.sourceCitation) {
-                  <p class="citation">{{ st.sourceCitation }}</p>
-                }
-              </aside>
-            }
-
-            <article class="card question-panel">
-              <div class="q-meta">
-                <span class="badge badge-neutral">{{ q.competencyName }}</span>
-                <span class="badge badge-neutral">Dificultad: {{ difficultyLabel(q.difficulty) }}</span>
-                @if (savingAnswer()) {
-                  <span class="saving-hint">Guardando...</span>
-                }
+          <div class="split-workspace">
+            <!-- Left Reading / Reference Panel -->
+            <aside class="reading-panel">
+              <div class="reading-meta">
+                <span class="reading-eyebrow">
+                  <app-saber-icon name="book-open" [size]="15" />
+                  <span>{{ stimulusHeading(q.stimulus?.contentType) }}</span>
+                </span>
+                <span class="reading-range">{{ stimulusRange() }}</span>
               </div>
 
-              <p class="q-prompt">{{ q.promptMarkdown }}</p>
+              @if (q.stimulus; as st) {
+                <h2 class="reading-title">{{ st.title }}</h2>
+                <div class="reading-body">
+                  @for (block of stimulusBlocks(); track $index) {
+                    @if (block.type === 'text') {
+                      <p class="reading-text">{{ block.content }}</p>
+                    } @else {
+                      <div class="table-wrap">
+                        <table class="stimulus-table">
+                          <thead>
+                            <tr>
+                              @for (head of block.headers; track $index) {
+                                <th>{{ head }}</th>
+                              }
+                            </tr>
+                          </thead>
+                          <tbody>
+                            @for (row of block.rows; track $index) {
+                              <tr>
+                                @for (cell of row; track $index) {
+                                  <td>{{ cell }}</td>
+                                }
+                              </tr>
+                            }
+                          </tbody>
+                        </table>
+                      </div>
+                    }
+                  }
+                </div>
+
+                @if (st.sourceCitation) {
+                  <p class="reading-citation">{{ st.sourceCitation }}</p>
+                }
+              } @else {
+                <h2 class="reading-title">{{ q.competencyName }}</h2>
+                <p class="reading-text">
+                  Analiza cuidadosamente el enunciado y cada alternativa de respuesta antes de seleccionar tu opción.
+                </p>
+              }
+            </aside>
+
+            <!-- Right Question Panel -->
+            <article class="question-panel">
+              <div class="progress-head">
+                <strong>Pregunta {{ currentIndex() + 1 }} de {{ activeSession.questions.length }}</strong>
+                <span>{{ answeredCount() }} respondidas</span>
+              </div>
+              <div class="progress-track">
+                <div
+                  class="progress-fill"
+                  [style.width.%]="((currentIndex() + 1) / activeSession.questions.length) * 100"
+                ></div>
+              </div>
+
+              <div class="q-meta-line">
+                N.º {{ q.itemOrder }} en el cuadernillo · {{ q.competencyName }}
+              </div>
+
+              <h2 class="q-stem">{{ q.promptMarkdown }}</h2>
 
               @if (q.questionType === 'essay') {
                 <div class="form-field">
@@ -111,220 +166,487 @@ import { ExamReviewComponent } from '../components/exam-review.component';
                   </div>
                 </div>
               } @else {
-                <div class="options-list" role="radiogroup" [attr.aria-label]="'Opciones para pregunta ' + (currentIndex() + 1)">
+                <div
+                  class="options-list"
+                  role="radiogroup"
+                  [attr.aria-label]="'Opciones para pregunta ' + (currentIndex() + 1)"
+                >
                   @for (opt of q.options; track opt.id) {
                     <button
                       type="button"
-                      class="option-btn"
+                      class="option-card"
                       [class.selected]="q.selectedOptionId === opt.id"
                       (click)="selectOption(q, opt.id)"
                     >
                       <span class="opt-letter">{{ opt.label }}</span>
                       <span class="opt-text">{{ opt.contentMarkdown }}</span>
+                      @if (q.selectedOptionId === opt.id) {
+                        <span class="opt-check" aria-hidden="true">
+                          <app-saber-icon name="check" [size]="16" [strokeWidth]="2.4" />
+                        </span>
+                      }
                     </button>
                   }
                 </div>
               }
 
-              <div class="nav-footer">
+              <p class="helper-caption">
+                {{
+                  savingAnswer()
+                    ? 'Guardando tu respuesta...'
+                    : 'Tus respuestas se guardan al seleccionarlas.'
+                }}
+              </p>
+
+              <div class="nav-row">
                 <button
                   type="button"
-                  class="btn btn-secondary"
+                  class="btn btn-outline btn-sm"
                   [disabled]="currentIndex() === 0"
                   (click)="goTo(currentIndex() - 1)"
                 >
-                  Anterior
+                  <app-saber-icon name="arrow-left" [size]="15" />
+                  <span>Anterior</span>
                 </button>
-                <button
-                  type="button"
-                  class="btn btn-primary"
-                  [disabled]="currentIndex() >= activeSession.questions.length - 1"
-                  (click)="goTo(currentIndex() + 1)"
-                >
-                  Siguiente
-                </button>
+
+                @if (currentIndex() < activeSession.questions.length - 1) {
+                  <button
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    (click)="goTo(currentIndex() + 1)"
+                  >
+                    <span>Siguiente</span>
+                    <app-saber-icon name="arrow-right" [size]="15" />
+                  </button>
+                }
               </div>
+
+              <nav class="question-grid" aria-label="Mapa de preguntas">
+                @for (item of activeSession.questions; track item.itemId; let idx = $index) {
+                  <button
+                    type="button"
+                    class="grid-pill"
+                    [class.answered]="isAnswered(item)"
+                    [class.current]="idx === currentIndex()"
+                    (click)="goTo(idx)"
+                  >
+                    {{ idx + 1 }}
+                  </button>
+                }
+              </nav>
+
+              <button
+                type="button"
+                class="finish-btn"
+                [disabled]="submitting()"
+                (click)="confirmValidateOpen.set(true)"
+              >
+                <span>{{ submitting() ? 'Validando...' : 'Finalizar y validar' }}</span>
+                <app-saber-icon name="flag" [size]="15" />
+              </button>
             </article>
           </div>
         }
+      </section>
 
-        <nav class="card palette" aria-label="Mapa de preguntas">
-          @for (q of activeSession.questions; track q.itemId; let idx = $index) {
+      <!-- Validation Confirmation Modal -->
+      @if (confirmValidateOpen()) {
+        <div
+          class="modal-backdrop"
+          role="presentation"
+          (click)="confirmValidateOpen.set(false)"
+        >
+          <div
+            class="dialog-card validate-dialog"
+            role="dialog"
+            aria-modal="true"
+            tabindex="-1"
+            aria-labelledby="validate-modal-title"
+            (click)="$event.stopPropagation()"
+            (keydown.escape)="confirmValidateOpen.set(false)"
+          >
             <button
               type="button"
-              class="palette-btn"
-              [class.current]="idx === currentIndex()"
-              [class.answered]="isAnswered(q)"
-              (click)="goTo(idx)"
+              class="dialog-close"
+              aria-label="Cerrar"
+              (click)="confirmValidateOpen.set(false)"
             >
-              {{ idx + 1 }}
+              <app-saber-icon name="x" [size]="18" />
             </button>
-          }
-        </nav>
-      </section>
+
+            <h2 id="validate-modal-title" class="validate-title">¿Validar tu prueba?</h2>
+            <p class="validate-desc">
+              Has respondido {{ answeredCount() }} de {{ activeSession.questions.length }} preguntas.
+              Las no respondidas se contarán como incorrectas. Después de validar no podrás cambiar
+              tus respuestas.
+            </p>
+
+            <div class="validate-actions">
+              <button
+                type="button"
+                class="btn btn-outline"
+                (click)="confirmValidateOpen.set(false)"
+              >
+                Seguir respondiendo
+              </button>
+              <button
+                type="button"
+                class="btn btn-primary"
+                [disabled]="submitting()"
+                (click)="confirmAndSubmit()"
+              >
+                {{ submitting() ? 'Validando...' : 'Validar respuestas' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      }
     }
   `,
   styles: [
     `
+      .workspace-container {
+        max-width: 1180px;
+        margin: 0 auto;
+        padding: 32px 34px 56px;
+      }
       .state-box {
         text-align: center;
-        color: var(--text-muted);
+        color: var(--muted-foreground);
       }
-      .exam-layout {
+      .back-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 13.5px;
+        font-weight: 500;
+        color: var(--muted-foreground);
+        margin-bottom: 18px;
+        text-decoration: none;
+      }
+      .back-link:hover {
+        color: var(--primary);
+        text-decoration: none;
+      }
+      .workspace-header {
         display: flex;
-        flex-direction: column;
-        gap: 1.25rem;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 20px;
+        flex-wrap: wrap;
+        margin-bottom: 24px;
       }
-      .exam-topbar {
+      .workspace-header h1 {
+        margin: 8px 0 6px;
+        font-size: clamp(26px, 3vw, 34px);
+        font-weight: 700;
+        letter-spacing: -0.9px;
+        line-height: 1.18;
+      }
+      .subtitle {
+        margin: 0;
+        font-size: 14px;
+        color: var(--muted-foreground);
+      }
+      .timer-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        padding: 13px 18px;
+        border-radius: 9px;
+        border: 1px solid var(--border);
+        background: var(--secondary);
+        color: var(--primary);
+        font-size: 18px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      .timer-pill.low {
+        background: var(--tone-1);
+        color: var(--destructive);
+        border-color: oklch(85% 0.06 50);
+      }
+      /* 2-Column Split */
+      .split-workspace {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 24px;
+        align-items: start;
+      }
+      .reading-panel {
+        background: var(--reading-bg);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 28px;
+      }
+      .reading-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding-bottom: 14px;
+        margin-bottom: 22px;
+        border-bottom: 1px solid var(--border);
+      }
+      .reading-eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        color: var(--primary);
+      }
+      .reading-range {
+        font-size: 12px;
+        color: var(--muted-foreground);
+      }
+      .reading-title {
+        margin: 0 0 18px;
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: -0.4px;
+        line-height: 1.3;
+      }
+      .reading-text {
+        margin: 0 0 14px;
+        font-family: var(--font-serif);
+        font-size: 15px;
+        line-height: 1.92;
+        color: var(--foreground);
+        white-space: pre-wrap;
+      }
+      .table-wrap {
+        overflow-x: auto;
+        margin: 14px 0 18px;
+      }
+      .stimulus-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13.5px;
+        background: var(--card);
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      .stimulus-table th,
+      .stimulus-table td {
+        border: 1px solid var(--border);
+        padding: 9px 11px;
+        text-align: left;
+      }
+      .stimulus-table th {
+        background: var(--secondary);
+        color: var(--primary);
+        font-weight: 600;
+      }
+      .reading-citation {
+        margin: 18px 0 0;
+        padding-top: 12px;
+        border-top: 1px solid var(--border);
+        font-size: 11.5px;
+        color: var(--muted-foreground);
+      }
+      /* Question Panel */
+      .question-panel {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 28px;
+      }
+      .progress-head {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        flex-wrap: wrap;
-        gap: 1rem;
+        font-size: 13px;
+        margin-bottom: 10px;
       }
-      .exam-topbar h1 {
-        margin: 0.35rem 0 0;
-        font-size: 1.25rem;
+      .progress-head span {
+        color: var(--muted-foreground);
       }
-      .topbar-right {
-        display: flex;
-        align-items: center;
-        gap: 1rem;
+      .progress-track {
+        height: 4px;
+        border-radius: 999px;
+        background: var(--secondary);
+        overflow: hidden;
       }
-      .timer {
-        font-family: ui-monospace, SFMono-Regular, monospace;
-        font-size: 1.2rem;
-        font-weight: 700;
-        padding: 0.4rem 0.8rem;
-        border-radius: var(--radius-sm);
-        background: var(--surface-muted);
+      .progress-fill {
+        height: 100%;
+        background: var(--primary);
+        transition: width 0.2s ease;
       }
-      .timer.low {
-        background: var(--danger-soft);
-        color: var(--danger);
+      .q-meta-line {
+        margin-top: 22px;
+        font-size: 12px;
+        color: var(--muted-foreground);
       }
-      .exam-body {
-        display: grid;
-        grid-template-columns: 1fr;
-        gap: 1.25rem;
-      }
-      .exam-body.has-stimulus {
-        grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.2fr);
-      }
-      @media (max-width: 900px) {
-        .exam-body.has-stimulus {
-          grid-template-columns: 1fr;
-        }
-      }
-      .stimulus-panel h2 {
-        margin: 0 0 0.75rem;
-        font-size: 1.05rem;
-      }
-      .stimulus-content {
-        white-space: pre-wrap;
-        font-size: 0.94rem;
-        color: var(--text);
-      }
-      .citation {
-        margin: 0.85rem 0 0;
-        font-size: 0.78rem;
-        color: var(--text-muted);
-      }
-      .q-meta {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        flex-wrap: wrap;
-        margin-bottom: 0.85rem;
-      }
-      .saving-hint {
-        margin-left: auto;
-        font-size: 0.78rem;
-        color: var(--text-muted);
-      }
-      .q-prompt {
-        font-size: 1.05rem;
+      .q-stem {
+        margin: 10px 0 22px;
+        font-size: 19px;
         font-weight: 600;
-        margin: 0 0 1.25rem;
+        line-height: 1.6;
+        letter-spacing: -0.25px;
         white-space: pre-wrap;
       }
       .options-list {
         display: flex;
         flex-direction: column;
-        gap: 0.7rem;
+        gap: 10px;
       }
-      .option-btn {
-        display: flex;
-        align-items: flex-start;
-        gap: 0.85rem;
+      .option-card {
         width: 100%;
-        padding: 0.9rem 1rem;
+        display: flex;
+        align-items: center;
+        gap: 13px;
+        padding: 13px 16px;
         text-align: left;
-        border: 1.5px solid var(--border);
-        border-radius: var(--radius-sm);
-        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--card);
+        color: var(--foreground);
+        font-size: 14px;
+        line-height: 1.45;
         cursor: pointer;
-        color: var(--text);
-        font-size: 0.95rem;
+        transition: border-color 0.15s ease, background-color 0.15s ease;
       }
-      .option-btn:hover {
-        border-color: var(--primary);
-        background: var(--primary-soft);
+      .option-card:hover {
+        border-color: var(--available-border);
+        background: var(--reading-bg);
       }
-      .option-btn.selected {
+      .option-card.selected {
+        background: var(--secondary);
         border-color: var(--primary);
-        background: var(--primary-soft);
-        font-weight: 600;
       }
       .opt-letter {
+        width: 28px;
+        height: 28px;
+        border-radius: 6px;
+        border: 1px solid var(--border);
+        background: var(--background);
+        color: var(--foreground);
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        min-width: 28px;
-        height: 28px;
-        border-radius: 6px;
-        background: var(--surface-muted);
+        font-size: 12px;
         font-weight: 700;
+        flex-shrink: 0;
       }
-      .option-btn.selected .opt-letter {
+      .option-card.selected .opt-letter {
         background: var(--primary);
-        color: #ffffff;
+        border-color: var(--primary);
+        color: var(--primary-foreground);
+      }
+      .opt-text {
+        flex: 1;
+      }
+      .opt-check {
+        color: var(--primary);
+        display: inline-flex;
       }
       .essay-stats {
         display: flex;
-        gap: 1.5rem;
-        margin-top: 0.5rem;
-        font-size: 0.85rem;
-        color: var(--text-muted);
+        gap: 18px;
+        margin-top: 6px;
+        font-size: 12.5px;
+        color: var(--muted-foreground);
       }
-      .nav-footer {
+      .helper-caption {
+        margin: 14px 0 0;
+        font-size: 12px;
+        color: var(--muted-foreground);
+      }
+      .nav-row {
         display: flex;
         justify-content: space-between;
-        margin-top: 1.5rem;
-        padding-top: 1rem;
+        align-items: center;
+        gap: 12px;
+        margin-top: 22px;
+        padding-top: 18px;
         border-top: 1px solid var(--border);
       }
-      .palette {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.5rem;
+      .question-grid {
+        display: grid;
+        grid-template-columns: repeat(8, 1fr);
+        gap: 7px;
+        margin-top: 18px;
       }
-      .palette-btn {
-        width: 38px;
-        height: 38px;
-        border-radius: 8px;
+      .grid-pill {
+        height: 31px;
+        border-radius: 5px;
         border: 1px solid var(--border);
-        background: var(--surface);
-        font-weight: 600;
+        background: var(--card);
+        color: var(--foreground);
+        font-size: 11px;
+        font-weight: 500;
         cursor: pointer;
+        transition: background-color 0.15s ease, border-color 0.15s ease;
       }
-      .palette-btn.answered {
-        background: var(--success-soft);
-        border-color: #6ee7b7;
-        color: var(--success);
+      .grid-pill.answered {
+        background: var(--secondary);
+        border-color: transparent;
+        color: var(--primary);
       }
-      .palette-btn.current {
-        border: 2px solid var(--primary);
+      .grid-pill.current {
+        background: var(--primary);
+        border-color: var(--primary);
+        color: var(--primary-foreground);
+      }
+      .finish-btn {
+        width: 100%;
+        height: 38px;
+        margin-top: 18px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--background);
+        color: var(--foreground);
+        font-size: 13.5px;
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        cursor: pointer;
+        transition: background-color 0.15s ease, border-color 0.15s ease;
+      }
+      .finish-btn:hover:not(:disabled) {
+        background: var(--secondary);
+        border-color: var(--available-border);
+        color: var(--primary);
+      }
+      .finish-btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      /* Validation Modal */
+      .validate-title {
+        margin: 0 0 10px;
+        font-size: 21px;
+        font-weight: 700;
+        letter-spacing: -0.4px;
+      }
+      .validate-desc {
+        margin: 0 0 22px;
+        font-size: 14px;
+        line-height: 1.6;
+        color: var(--muted-foreground);
+      }
+      .validate-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      @media (max-width: 960px) {
+        .split-workspace {
+          grid-template-columns: 1fr;
+        }
+        .workspace-container {
+          padding: 24px 16px 40px;
+        }
+      }
+      @media (max-width: 480px) {
+        .question-grid {
+          grid-template-columns: repeat(5, 1fr);
+        }
       }
     `,
   ],
@@ -347,6 +669,7 @@ export class ExamRunnerPage implements OnInit, OnDestroy {
   protected readonly savingAnswer = signal(false);
   protected readonly submitting = signal(false);
   protected readonly downloadingPdf = signal(false);
+  protected readonly confirmValidateOpen = signal(false);
   protected readonly remainingSeconds = signal(0);
   protected readonly essayDraft = signal('');
 
@@ -359,11 +682,30 @@ export class ExamRunnerPage implements OnInit, OnDestroy {
     return s.questions[this.currentIndex()] ?? null;
   });
 
+  protected readonly answeredCount = computed(() => {
+    const s = this.session();
+    if (!s) return 0;
+    return s.questions.filter((q) => this.isAnswered(q)).length;
+  });
+
+  protected readonly stimulusBlocks = computed(() => {
+    const body = this.currentQuestion()?.stimulus?.bodyMarkdown ?? '';
+    return parseStimulusBlocks(body);
+  });
+
+  protected readonly stimulusRange = computed(() => {
+    const s = this.session();
+    const q = this.currentQuestion();
+    if (!s || !q) return '';
+    return computeStimulusRangeLabel(s.questions, q.stimulus?.id ?? null, q.itemOrder);
+  });
+
   protected readonly formattedTimer = computed(() => {
     const total = Math.max(0, this.remainingSeconds());
-    const mins = Math.floor(total / 60);
+    const hrs = Math.floor(total / 3600);
+    const mins = Math.floor((total % 3600) / 60);
     const secs = total % 60;
-    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   });
 
   protected readonly essayWordCount = computed(() => {
@@ -407,9 +749,17 @@ export class ExamRunnerPage implements OnInit, OnDestroy {
     if (this.essaySaveTimer) clearTimeout(this.essaySaveTimer);
   }
 
+  protected stimulusHeading(contentType: string | undefined): string {
+    if (contentType === 'table') return 'TABLA DE REFERENCIA';
+    if (contentType === 'prompt') return 'GUÍA DE REFERENCIA';
+    if (contentType === 'conversation') return 'CONTEXTO DE REFERENCIA';
+    return 'LECTURA DE REFERENCIA';
+  }
+
   private bindSession(session: ExamSession): void {
     this.session.set(session);
     this.review.set(null);
+    this.confirmValidateOpen.set(false);
     this.currentIndex.set(0);
     const first = session.questions[0];
     this.essayDraft.set(first?.essayResponse ?? '');
@@ -452,12 +802,6 @@ export class ExamRunnerPage implements OnInit, OnDestroy {
       return Boolean(q.essayResponse && q.essayResponse.trim().length > 0);
     }
     return q.selectedOptionId !== null;
-  }
-
-  protected difficultyLabel(level: string): string {
-    if (level === 'low') return 'Baja';
-    if (level === 'high') return 'Alta';
-    return 'Media';
   }
 
   protected async selectOption(q: ExamQuestion, optionId: string): Promise<void> {
@@ -504,6 +848,11 @@ export class ExamRunnerPage implements OnInit, OnDestroy {
     }, 800);
   }
 
+  protected async confirmAndSubmit(): Promise<void> {
+    this.confirmValidateOpen.set(false);
+    await this.submitExam();
+  }
+
   protected async submitExam(): Promise<void> {
     const s = this.session();
     if (!s || this.submitting()) return;
@@ -530,7 +879,7 @@ export class ExamRunnerPage implements OnInit, OnDestroy {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `saber-pro-${r.moduleSlug}.pdf`;
+      link.download = `saber-plus-${r.moduleSlug}.pdf`;
       link.click();
       URL.revokeObjectURL(url);
     } finally {

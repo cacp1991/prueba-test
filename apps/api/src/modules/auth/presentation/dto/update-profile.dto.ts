@@ -1,4 +1,4 @@
-import { IsOptional, IsString, IsUrl, MaxLength } from 'class-validator';
+import { IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class UpdateProfileRequestDto {
   @IsOptional()
@@ -7,7 +7,7 @@ export class UpdateProfileRequestDto {
   fullName?: string;
 
   @IsOptional()
-  @IsUrl()
+  @IsString()
   @MaxLength(500)
   avatarUrl?: string;
 }

@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { SaberIconComponent } from '../../../../shared/ui/saber-icon.component';
 import {
   DownloadHistoryPdfUseCase,
   GetHistoryUseCase,
@@ -11,19 +12,28 @@ import type { HistoryItem, HistoryPageResult } from '../../domain/models/history
 @Component({
   selector: 'app-history-page',
   standalone: true,
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, SaberIconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="page-container">
+    <section class="main-content">
+      <a routerLink="/dashboard" class="back-link">
+        <app-saber-icon name="arrow-left" [size]="15" />
+        <span>Volver a mis materias</span>
+      </a>
+
       <div class="header-row">
         <div>
+          <span class="eyebrow">TU RECORRIDO</span>
           <h1>Historial de pruebas</h1>
           <p class="subtitle">
-            Revisa tus intentos anteriores, descarga el PDF con explicaciones o repite pruebas con
-            baja calificación.
+            Revisa tus intentos anteriores, descarga el PDF con explicaciones o repite preguntas
+            para seguir avanzando.
           </p>
         </div>
-        <a routerLink="/dashboard" class="btn btn-primary">Nueva prueba aleatoria</a>
+        <a routerLink="/dashboard" class="btn btn-primary">
+          <span>Elegir materia</span>
+          <app-saber-icon name="arrow-right" [size]="15" />
+        </a>
       </div>
 
       @if (data(); as d) {
@@ -43,8 +53,8 @@ import type { HistoryItem, HistoryPageResult } from '../../domain/models/history
             </strong>
           </div>
           <div class="card kpi-card">
-            <span class="kpi-label">Mejor módulo</span>
-            <strong>{{ d.overview.bestModuleName ?? '—' }}</strong>
+            <span class="kpi-label">Mejor materia</span>
+            <strong class="best-name">{{ d.overview.bestModuleName ?? '—' }}</strong>
             @if (d.overview.bestModuleScore !== null) {
               <small>{{ d.overview.bestModuleScore.toFixed(0) }}%</small>
             }
@@ -54,9 +64,13 @@ import type { HistoryItem, HistoryPageResult } from '../../domain/models/history
 
       <div class="card filter-bar">
         <div class="form-field inline-field">
-          <label for="filter-module">Módulo</label>
-          <select id="filter-module" [ngModel]="selectedModule()" (ngModelChange)="onModuleChange($event)">
-            <option value="">Todos los módulos</option>
+          <label for="filter-module">Materia</label>
+          <select
+            id="filter-module"
+            [ngModel]="selectedModule()"
+            (ngModelChange)="onModuleChange($event)"
+          >
+            <option value="">Todas las materias (9)</option>
             @for (m of moduleOptions; track m.slug) {
               <option [value]="m.slug">{{ m.name }}</option>
             }
@@ -64,8 +78,12 @@ import type { HistoryItem, HistoryPageResult } from '../../domain/models/history
         </div>
 
         <label class="checkbox-label">
-          <input type="checkbox" [ngModel]="onlyLowScore()" (ngModelChange)="onLowScoreToggle($event)" />
-          Mostrar solo calificación baja (&lt; 60%)
+          <input
+            type="checkbox"
+            [ngModel]="onlyLowScore()"
+            (ngModelChange)="onLowScoreToggle($event)"
+          />
+          <span>Mostrar solo calificación baja (&lt; 60%)</span>
         </label>
       </div>
 
@@ -90,7 +108,7 @@ import type { HistoryItem, HistoryPageResult } from '../../domain/models/history
                       item.status !== 'completed'
                         ? 'badge-neutral'
                         : item.scorePercentage >= 60
-                          ? 'badge-integral'
+                          ? 'badge-available'
                           : 'badge-danger'
                     "
                   >
@@ -101,8 +119,12 @@ import type { HistoryItem, HistoryPageResult } from '../../domain/models/history
                     }}
                   </span>
                   @if (item.mode !== 'random') {
-                    <span class="badge badge-generic">
-                      {{ item.mode === 'retry_incorrect' ? 'Repetición (falladas)' : 'Repetición completa' }}
+                    <span class="badge badge-neutral">
+                      {{
+                        item.mode === 'retry_incorrect'
+                          ? 'Repetición (falladas)'
+                          : 'Repetición completa'
+                      }}
                     </span>
                   }
                 </div>
@@ -114,21 +136,30 @@ import type { HistoryItem, HistoryPageResult } from '../../domain/models/history
               </div>
 
               <div class="history-actions">
-                <a class="btn btn-secondary" [routerLink]="['/exams/attempt', item.id]">
+                <a class="btn btn-outline btn-sm" [routerLink]="['/exams/attempt', item.id]">
                   {{ item.status === 'completed' ? 'Ver revisión' : 'Continuar' }}
                 </a>
 
                 @if (item.status === 'completed') {
-                  <button type="button" class="btn btn-secondary" (click)="downloadPdf(item)">
-                    PDF
+                  <button
+                    type="button"
+                    class="btn btn-outline btn-sm"
+                    (click)="downloadPdf(item)"
+                  >
+                    <app-saber-icon name="download" [size]="14" />
+                    <span>PDF</span>
                   </button>
-                  <button type="button" class="btn btn-secondary" (click)="retry(item, 'retry_full')">
+                  <button
+                    type="button"
+                    class="btn btn-outline btn-sm"
+                    (click)="retry(item, 'retry_full')"
+                  >
                     Repetir todo
                   </button>
                   @if (item.hasIncorrectItems) {
                     <button
                       type="button"
-                      class="btn btn-danger"
+                      class="btn btn-danger btn-sm"
                       (click)="retry(item, 'retry_incorrect')"
                     >
                       Repetir falladas
@@ -144,93 +175,134 @@ import type { HistoryItem, HistoryPageResult } from '../../domain/models/history
   `,
   styles: [
     `
+      .back-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 13.5px;
+        font-weight: 500;
+        color: var(--muted-foreground);
+        margin-bottom: 18px;
+        text-decoration: none;
+      }
+      .back-link:hover {
+        color: var(--primary);
+        text-decoration: none;
+      }
       .header-row {
         display: flex;
         justify-content: space-between;
         align-items: flex-start;
-        gap: 1rem;
+        gap: 16px;
         flex-wrap: wrap;
-        margin-bottom: 1.5rem;
+        margin-bottom: 24px;
       }
       .header-row h1 {
-        margin: 0 0 0.25rem;
+        margin: 8px 0 6px;
+        font-size: clamp(26px, 3vw, 34px);
+        font-weight: 700;
+        letter-spacing: -0.9px;
       }
       .subtitle {
         margin: 0;
-        color: var(--text-muted);
+        color: var(--muted-foreground);
+        font-size: 14px;
       }
       .kpi-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-        gap: 1rem;
-        margin-bottom: 1.25rem;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 16px;
+        margin-bottom: 18px;
       }
       .kpi-card {
         display: flex;
         flex-direction: column;
-        gap: 0.2rem;
+        gap: 4px;
+        padding: 18px 20px;
       }
       .kpi-label {
-        font-size: 0.82rem;
-        color: var(--text-muted);
+        font-size: 12px;
+        color: var(--muted-foreground);
       }
       .kpi-card strong {
-        font-size: 1.4rem;
+        font-family: var(--font-display);
+        font-size: 24px;
+        font-weight: 700;
+      }
+      .kpi-card .best-name {
+        font-size: 16px;
+        line-height: 1.3;
+      }
+      .kpi-card small {
+        color: var(--primary);
+        font-weight: 600;
       }
       .filter-bar {
         display: flex;
         align-items: center;
-        gap: 1.5rem;
+        gap: 24px;
         flex-wrap: wrap;
-        margin-bottom: 1.25rem;
+        padding: 18px 22px;
+        margin-bottom: 20px;
       }
       .inline-field {
         margin-bottom: 0;
-        min-width: 260px;
+        min-width: 280px;
       }
       .checkbox-label {
         display: inline-flex;
         align-items: center;
-        gap: 0.5rem;
-        font-size: 0.9rem;
+        gap: 8px;
+        font-size: 13.5px;
         font-weight: 500;
         cursor: pointer;
+        margin-top: 18px;
       }
       .history-list {
         display: flex;
         flex-direction: column;
-        gap: 0.85rem;
+        gap: 12px;
       }
       .history-card {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        gap: 1rem;
+        gap: 16px;
         flex-wrap: wrap;
+        padding: 20px 22px;
       }
       .title-row {
         display: flex;
         align-items: center;
-        gap: 0.5rem;
+        gap: 8px;
         flex-wrap: wrap;
       }
       .title-row h2 {
         margin: 0;
-        font-size: 1.05rem;
+        font-size: 16.5px;
+        font-weight: 700;
       }
       .meta {
-        margin: 0.35rem 0 0;
-        font-size: 0.85rem;
-        color: var(--text-muted);
+        margin: 5px 0 0;
+        font-size: 13px;
+        color: var(--muted-foreground);
       }
       .history-actions {
         display: flex;
         flex-wrap: wrap;
-        gap: 0.5rem;
+        gap: 8px;
       }
       .state-box {
         text-align: center;
-        color: var(--text-muted);
+        color: var(--muted-foreground);
+      }
+      @media (max-width: 640px) {
+        .checkbox-label {
+          margin-top: 0;
+        }
+        .inline-field {
+          min-width: 100%;
+        }
       }
     `,
   ],
@@ -251,12 +323,18 @@ export class HistoryPage implements OnInit {
     { slug: 'lectura-critica', name: 'Lectura Crítica' },
     { slug: 'razonamiento-cuantitativo', name: 'Razonamiento Cuantitativo' },
     { slug: 'competencias-ciudadanas', name: 'Competencias Ciudadanas' },
-    { slug: 'ingles', name: 'Inglés CEFR A1–B2' },
-    { slug: 'comunicacion-escrita', name: 'Comunicación Escrita' },
+    { slug: 'comunicacion-escrita', name: 'Comunicación escrita' },
+    { slug: 'ingles', name: 'Inglés' },
     { slug: 'diseno-de-software', name: 'Diseño de Software' },
-    { slug: 'formulacion-proyectos', name: 'Formulación y Gestión de Proyectos' },
-    { slug: 'pensamiento-cientifico', name: 'Pensamiento Científico' },
-    { slug: 'simulacro-integral', name: 'Simulacro Integral' },
+    { slug: 'estudio-proyectual', name: 'Estudio Proyectual' },
+    {
+      slug: 'formulacion-proyectos-ingenieria',
+      name: 'Formulación de Proyectos de Ingeniería',
+    },
+    {
+      slug: 'formulacion-proyectos',
+      name: 'Formulación, Evaluación y Gestión de Proyectos',
+    },
   ];
 
   async ngOnInit(): Promise<void> {
@@ -301,7 +379,7 @@ export class HistoryPage implements OnInit {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `saber-pro-${item.moduleSlug}.pdf`;
+    link.download = `saber-plus-${item.moduleSlug}.pdf`;
     link.click();
     URL.revokeObjectURL(url);
   }
@@ -309,7 +387,7 @@ export class HistoryPage implements OnInit {
   protected formatDate(iso: string): string {
     return new Date(iso).toLocaleDateString('es-CO', {
       day: '2-digit',
-      month: 'short',
+      month: '2-digit',
       year: 'numeric',
     });
   }

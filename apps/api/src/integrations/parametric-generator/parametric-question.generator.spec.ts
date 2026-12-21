@@ -4,10 +4,10 @@ import { ParametricQuestionGenerator } from './parametric-question.generator.js'
 describe('ParametricQuestionGenerator', () => {
   const generator = new ParametricQuestionGenerator();
 
-  it('supports quantitative, projects, and scientific modules', () => {
+  it('supports quantitative, projects, and engineering projects modules', () => {
     expect(generator.supports('razonamiento-cuantitativo')).toBe(true);
     expect(generator.supports('formulacion-proyectos')).toBe(true);
-    expect(generator.supports('pensamiento-cientifico')).toBe(true);
+    expect(generator.supports('formulacion-proyectos-ingenieria')).toBe(true);
     expect(generator.supports('lectura-critica')).toBe(false);
   });
 
@@ -15,7 +15,7 @@ describe('ParametricQuestionGenerator', () => {
     const items = [
       ...generator.generateForModule('razonamiento-cuantitativo', 2),
       ...generator.generateForModule('formulacion-proyectos', 2),
-      ...generator.generateForModule('pensamiento-cientifico', 2),
+      ...generator.generateForModule('formulacion-proyectos-ingenieria', 2),
     ];
 
     expect(items).toHaveLength(6);
