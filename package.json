@@ -1,0 +1,43 @@
+{
+  "name": "monolith-clean-arch",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Modular monolith with Clean Architecture using Angular, NestJS, and Supabase",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,web -c blue,magenta \"npm run dev:api\" \"npm run dev:web\"",
+    "dev:api": "npm run start:dev --workspace=apps/api",
+    "dev:web": "npm run start --workspace=apps/web",
+    "build": "npm run build:shared && npm run build:api && npm run build:web",
+    "build:shared": "npm run build --workspace=packages/shared",
+    "build:api": "npm run build --workspace=apps/api",
+    "build:web": "npm run build --workspace=apps/web",
+    "test": "npm run test --workspace=apps/api && npm run test --workspace=apps/web -- --watch=false",
+    "test:api": "npm run test --workspace=apps/api",
+    "test:e2e:api": "npm run test:e2e --workspace=apps/api",
+    "test:web": "npm run test --workspace=apps/web -- --watch=false",
+    "lint": "npm run lint:api && npm run lint:web",
+    "lint:api": "npm run lint --workspace=apps/api",
+    "lint:web": "npm run lint --workspace=apps/web",
+    "format": "prettier --write \"apps/**/*.{ts,html,scss,json}\" \"packages/**/*.{ts,json}\"",
+    "format:check": "prettier --check \"apps/**/*.{ts,html,scss,json}\" \"packages/**/*.{ts,json}\"",
+    "supabase:start": "npx supabase start",
+    "supabase:stop": "npx supabase stop",
+    "supabase:status": "npx supabase status",
+    "supabase:reset": "npx supabase db reset",
+    "supabase:types": "npx supabase gen types typescript --local > packages/shared/src/database.types.ts"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "prettier": "^3.5.3",
+    "supabase": "^2.22.12",
+    "typescript": "^6.0.2"
+  },
+  "engines": {
+    "node": ">=20.19.0",
+    "npm": ">=10.0.0"
+  }
+}
