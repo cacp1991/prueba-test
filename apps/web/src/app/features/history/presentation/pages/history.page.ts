@@ -77,6 +77,20 @@ import type { HistoryItem, HistoryPageResult } from '../../domain/models/history
           </select>
         </div>
 
+        <div class="form-field inline-field">
+          <label for="filter-status">Estado</label>
+          <select
+            id="filter-status"
+            [ngModel]="selectedStatus()"
+            (ngModelChange)="onStatusChange($event)"
+          >
+            <option value="">Todos los estados</option>
+            <option value="completed">Completadas</option>
+            <option value="in_progress">Sin terminar (en curso)</option>
+            <option value="expired">Expiradas / reiniciadas</option>
+          </select>
+        </div>
+
         <label class="checkbox-label">
           <input
             type="checkbox"
@@ -115,7 +129,9 @@ import type { HistoryItem, HistoryPageResult } from '../../domain/models/history
                     {{
                       item.status === 'completed'
                         ? item.scorePercentage.toFixed(0) + '%'
-                        : 'En curso'
+                        : item.status === 'in_progress'
+                          ? 'Sin terminar'
+                          : 'Expirada'
                     }}
                   </span>
                   @if (item.mode !== 'random') {
@@ -136,11 +152,10 @@ import type { HistoryItem, HistoryPageResult } from '../../domain/models/history
               </div>
 
               <div class="history-actions">
-                <a class="btn btn-outline btn-sm" [routerLink]="['/exams/attempt', item.id]">
-                  {{ item.status === 'completed' ? 'Ver revisión' : 'Continuar' }}
-                </a>
-
                 @if (item.status === 'completed') {
+                  <a class="btn btn-outline btn-sm" [routerLink]="['/exams/attempt', item.id]">
+                    Ver revisión
+                  </a>
                   <button
                     type="button"
                     class="btn btn-outline btn-sm"
@@ -165,6 +180,25 @@ import type { HistoryItem, HistoryPageResult } from '../../domain/models/history
                       Repetir falladas
                     </button>
                   }
+                } @else if (item.status === 'in_progress') {
+                  <a class="btn btn-primary btn-sm" [routerLink]="['/exams/attempt', item.id]">
+                    Continuar
+                  </a>
+                  <button
+                    type="button"
+                    class="btn btn-outline btn-sm"
+                    (click)="retry(item, 'retry_full')"
+                  >
+                    Reiniciar prueba
+                  </button>
+                } @else {
+                  <button
+                    type="button"
+                    class="btn btn-outline btn-sm"
+                    (click)="retry(item, 'retry_full')"
+                  >
+                    Repetir todo
+                  </button>
                 }
               </div>
             </article>
@@ -317,6 +351,7 @@ export class HistoryPage implements OnInit {
   protected readonly error = signal<string | null>(null);
   protected readonly data = signal<HistoryPageResult | null>(null);
   protected readonly selectedModule = signal('');
+  protected readonly selectedStatus = signal<'' | 'completed' | 'in_progress' | 'expired'>('');
   protected readonly onlyLowScore = signal(false);
 
   protected readonly moduleOptions = [
@@ -346,8 +381,19 @@ export class HistoryPage implements OnInit {
     await this.load();
   }
 
+  protected async onStatusChange(status: '' | 'completed' | 'in_progress' | 'expired'): Promise<void> {
+    this.selectedStatus.set(status);
+    if (status && status !== 'completed') {
+      this.onlyLowScore.set(false);
+    }
+    await this.load();
+  }
+
   protected async onLowScoreToggle(checked: boolean): Promise<void> {
     this.onlyLowScore.set(checked);
+    if (checked) {
+      this.selectedStatus.set('completed');
+    }
     await this.load();
   }
 
@@ -357,6 +403,7 @@ export class HistoryPage implements OnInit {
     try {
       const result = await this.getHistoryUseCase.execute({
         moduleSlug: this.selectedModule() || undefined,
+        status: this.selectedStatus() || undefined,
         maxScore: this.onlyLowScore() ? 59.99 : undefined,
         page: 1,
         pageSize: 20,
@@ -370,18 +417,28 @@ export class HistoryPage implements OnInit {
   }
 
   protected async retry(item: HistoryItem, mode: 'retry_full' | 'retry_incorrect'): Promise<void> {
-    const newSession = await this.retryUseCase.execute(item.id, mode);
-    await this.router.navigate(['/exams/attempt', newSession.id]);
+    this.error.set(null);
+    try {
+      const newSession = await this.retryUseCase.execute(item.id, mode);
+      await this.router.navigate(['/exams/attempt', newSession.id]);
+    } catch {
+      this.error.set('No se pudo repetir la prueba. Intenta nuevamente en unos segundos.');
+    }
   }
 
   protected async downloadPdf(item: HistoryItem): Promise<void> {
-    const blob = await this.downloadPdfUseCase.execute(item.id);
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `saber-plus-${item.moduleSlug}.pdf`;
-    link.click();
-    URL.revokeObjectURL(url);
+    this.error.set(null);
+    try {
+      const blob = await this.downloadPdfUseCase.execute(item.id);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `saber-plus-${item.moduleSlug}.pdf`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      this.error.set('No se pudo descargar el PDF de esta prueba.');
+    }
   }
 
   protected formatDate(iso: string): string {

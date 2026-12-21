@@ -1,12 +1,39 @@
 import { z } from 'zod';
 
+const emptyToUndefined = (value: unknown) =>
+  typeof value === 'string' && value.trim() === '' ? undefined : value;
+
+const optionalString = z.preprocess(emptyToUndefined, z.string().min(1).optional());
+const optionalEmail = z.preprocess(emptyToUndefined, z.string().email().optional());
+const optionalUrl = z.preprocess(emptyToUndefined, z.string().url().optional());
+
+const booleanString = z
+  .union([z.boolean(), z.string()])
+  .transform((value) => {
+    if (typeof value === 'boolean') return value;
+    return value.toLowerCase() !== 'false' && value !== '0' && value.trim() !== '';
+  });
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   API_PORT: z.coerce.number().int().positive().default(3000),
   WEB_ORIGIN: z.string().default('http://localhost:4200'),
-  SUPABASE_URL: z.string().url().optional(),
-  SUPABASE_ANON_KEY: z.string().min(1).optional(),
-  SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
+  SUPABASE_URL: optionalUrl,
+  SUPABASE_ANON_KEY: optionalString,
+  SUPABASE_SERVICE_ROLE_KEY: optionalString,
+  GEMINI_API_KEY: optionalString,
+  GEMINI_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).default('gemini-2.0-flash')),
+  GROQ_API_KEY: optionalString,
+  GROQ_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).default('llama-3.3-70b-versatile')),
+  OPENALEX_API_KEY: optionalString,
+  OPENALEX_EMAIL: optionalEmail,
+  GUTENDEX_BASE_URL: z.preprocess(
+    emptyToUndefined,
+    z.string().url().default('https://gutendex.com'),
+  ),
+  LECTURA_CRITICA_MIN_BANK_SIZE: z.coerce.number().int().positive().default(20),
+  LECTURA_CRITICA_AUTO_GENERATE: booleanString.default(true),
+  LECTURA_CRITICA_MIN_UNSEEN: z.coerce.number().int().positive().default(10),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;
