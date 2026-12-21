@@ -3,18 +3,22 @@
 -- Idempotent: safe to run multiple times via `npx supabase db reset`
 -- =============================================================================
 
--- 1. Nine Exam Modules
-insert into public.exam_modules (slug, name, category, description, icon, default_question_count, default_duration_minutes, supports_essay, sort_order)
+-- 1. Nine Exam Modules (aligned with saber+ / Lovable and requirements PDF)
+update public.exam_modules
+set is_active = false
+where slug in ('pensamiento-cientifico', 'simulacro-integral');
+
+insert into public.exam_modules (slug, name, category, description, icon, default_question_count, default_duration_minutes, supports_essay, is_active, sort_order)
 values
-  ('lectura-critica', 'Lectura Crítica', 'generic', 'Comprensión literal, inferencial y crítica de textos continuos y discontinuos en contextos académicos y cotidianos.', 'book-open', 10, 25, false, 1),
-  ('razonamiento-cuantitativo', 'Razonamiento Cuantitativo', 'generic', 'Interpretación de datos, formulación de estrategias matemáticas y argumentación con tablas, tasas y probabilidades.', 'calculator', 10, 25, false, 2),
-  ('competencias-ciudadanas', 'Competencias Ciudadanas', 'generic', 'Constitución Política, pensamiento sistémico, multiperspectivismo y evaluación de argumentos en conflictos sociales.', 'scale', 10, 25, false, 3),
-  ('ingles', 'Inglés CEFR A1–B2', 'generic', 'Vocabulario en contexto, conversaciones cotidianas, textos cloze y comprensión lectora alineados al MCER.', 'languages', 10, 20, false, 4),
-  ('comunicacion-escrita', 'Comunicación Escrita', 'generic', 'Redacción de un ensayo argumentativo evaluado en forma de expresión, planteamiento definido y organización textual.', 'pen-tool', 1, 40, true, 5),
-  ('diseno-de-software', 'Diseño de Software', 'specific', 'Análisis de requerimientos, modelado UML, arquitectura, atributos de calidad y restricciones de integración.', 'cpu', 10, 25, false, 6),
-  ('formulacion-proyectos', 'Formulación, Evaluación y Gestión de Proyectos', 'specific', 'Estudios técnico, de mercado y financiero, flujo de caja, proyección de demanda y gestión de recursos.', 'briefcase', 10, 25, false, 7),
-  ('pensamiento-cientifico', 'Pensamiento Científico — Matemáticas y Estadística', 'specific', 'Modelación estadística, inferencia, combinatoria, correlación e interpretación de evidencia experimental.', 'flask-conical', 10, 25, false, 8),
-  ('simulacro-integral', 'Simulacro Integral Saber Pro', 'integral', 'Evaluación combinada multi-módulo cronometrada con ítems aleatorios de las áreas genéricas y específicas.', 'award', 18, 45, false, 9)
+  ('lectura-critica', 'Lectura Crítica', 'generic', 'Lee entre líneas. Comprende, interpreta y construye tu propio criterio.', 'book-open', 10, 60, false, true, 1),
+  ('razonamiento-cuantitativo', 'Razonamiento Cuantitativo', 'generic', 'Interpreta datos y encuentra soluciones a problemas cotidianos.', 'calculator', 10, 60, false, true, 2),
+  ('competencias-ciudadanas', 'Competencias Ciudadanas', 'generic', 'Reflexiona sobre tu entorno y la vida en comunidad.', 'users', 10, 60, false, true, 3),
+  ('comunicacion-escrita', 'Comunicación escrita', 'generic', 'Dale estructura, claridad y propósito a tus ideas.', 'pen-line', 1, 40, true, true, 4),
+  ('ingles', 'Inglés', 'generic', 'Conecta con el mundo a través de un nuevo idioma.', 'languages', 10, 60, false, true, 5),
+  ('diseno-de-software', 'Diseño de Software', 'specific', 'Transforma necesidades en soluciones de software.', 'code', 10, 60, false, true, 6),
+  ('estudio-proyectual', 'Estudio Proyectual', 'specific', 'Explora ideas y construye propuestas con sentido.', 'shapes', 10, 60, false, true, 7),
+  ('formulacion-proyectos-ingenieria', 'Formulación de Proyectos de Ingeniería', 'specific', 'Convierte una idea en un proyecto de ingeniería.', 'construction', 10, 60, false, true, 8),
+  ('formulacion-proyectos', 'Formulación, Evaluación y Gestión de Proyectos', 'specific', 'Planea, evalúa y lleva tus proyectos al siguiente nivel.', 'kanban', 10, 60, false, true, 9)
 on conflict (slug) do update set
   name = excluded.name,
   category = excluded.category,
@@ -23,6 +27,7 @@ on conflict (slug) do update set
   default_question_count = excluded.default_question_count,
   default_duration_minutes = excluded.default_duration_minutes,
   supports_essay = excluded.supports_essay,
+  is_active = true,
   sort_order = excluded.sort_order;
 
 -- 2. Competencies, Stimuli, Questions, Options and Study Resources
@@ -35,6 +40,8 @@ declare
   v_ce uuid;
   v_ds uuid;
   v_fp uuid;
+  v_ep uuid;
+  v_fpi uuid;
   v_pc uuid;
   v_si uuid;
 
@@ -49,6 +56,8 @@ begin
   select id into v_ce from public.exam_modules where slug = 'comunicacion-escrita';
   select id into v_ds from public.exam_modules where slug = 'diseno-de-software';
   select id into v_fp from public.exam_modules where slug = 'formulacion-proyectos';
+  select id into v_ep from public.exam_modules where slug = 'estudio-proyectual';
+  select id into v_fpi from public.exam_modules where slug = 'formulacion-proyectos-ingenieria';
   select id into v_pc from public.exam_modules where slug = 'pensamiento-cientifico';
   select id into v_si from public.exam_modules where slug = 'simulacro-integral';
 
@@ -80,6 +89,13 @@ begin
     (v_fp, 'Formulación de proyectos', 'Identifica los componentes de los estudios de mercado, técnico, administrativo y legal.', 'Clasifica correctamente variables según el estudio correspondiente.'),
     (v_fp, 'Evaluación financiera', 'Estructura flujos de caja e indicadores para evaluar la viabilidad de un proyecto.', 'Distingue inversión inicial, gastos preoperativos, costos fijos y variables.'),
     (v_fp, 'Gestión y proyección', 'Proyecta recursos y presupuestos utilizando evidencia histórica.', 'Combina línea base con tasas de crecimiento para planificar capacidad.'),
+
+    (v_ep, 'Comprensión proyectual y urbana', 'Comprende el proyecto arquitectónico y urbano de manera integral desde dimensiones espaciales, técnicas, urbanas y teóricas.', 'Reconoce criterios bioclimáticos, estructurales y de ordenamiento territorial (POT/PBOT/EOT) aplicables a una intervención.'),
+    (v_ep, 'Argumentación espacial y normativa', 'Argumenta el proyecto arquitectónico y urbano a partir de relaciones entre las dimensiones espaciales, técnicas, urbanas y teóricas.', 'Justifica decisiones de diseño considerando la NSR-10, la Ley 388 de 1997 y el contexto urbano.'),
+
+    (v_fpi, 'Responsabilidad disciplinar y ética', 'Reconoce su papel y responsabilidad disciplinar, social y ética como ingeniero en un contexto de desempeño profesional.', 'Evalúa dilemas éticos, de seguridad y de sostenibilidad ambiental en el ejercicio de la ingeniería.'),
+    (v_fpi, 'Entorno y caracterización del proyecto', 'Reconoce e identifica condiciones políticas, legislativas, socioeconómicas, técnicas y ambientales del entorno.', 'Analiza restricciones regulatorias, sociales y técnicas relevantes para la formulación.'),
+    (v_fpi, 'Formulación y evaluación metodológica', 'Formula y evalúa el proyecto apoyándose en un marco metodológico pertinente a partir del entorno y alternativas.', 'Calcula ruta crítica (AON/CPM), costos fijos/variables y criterios de viabilidad técnica y financiera.'),
 
     (v_pc, 'Análisis estadístico', 'Interpreta medidas de tendencia central, dispersión y distribuciones de datos.', 'Evalúa sesgo, mediana, desviación y validez de inferencias muestrales.'),
     (v_pc, 'Modelación y probabilidad', 'Modela fenómenos aleatorios y funcionales con rigor matemático.', 'Aplica probabilidad condicional, independencia y razones de cambio.'),
@@ -619,10 +635,220 @@ begin
   end if;
 
   -- =========================================================================
+  -- ESTUDIO PROYECTUAL (4 original items + shared stimulus)
+  -- =========================================================================
+  if not exists (select 1 from public.questions where fingerprint = 'seed-ep-001') then
+    insert into public.stimuli (module_id, title, content_type, body_markdown, source_citation, license)
+    values (
+      v_ep,
+      'Caso: Renovación del Centro Cívico en Zona de Expansión',
+      'text',
+      E'Un municipio intermedio en Colombia plantea la renovación de un lote público de 12.000 m² para construir un centro cívico y biblioteca bioclimática. De acuerdo con la Ley 388 de 1997, el Plan de Ordenamiento Territorial (POT) exige que toda nueva dotación pública articule espacio público efectivo, movilidad peatonal y cesiones obligatorias.\n\nEl equipo proyectual evalúa el clima cálido-húmedo del sitio (temperatura media de 28 °C y vientos predominantes de oriente a occidente) junto con las exigencias de la norma sismorresistente NSR-10, que clasifica la edificación en el Grupo de Uso III (edificaciones de atención a la comunidad) con un coeficiente de importancia mayor para garantizar su desempeño tras un sismo.\n\nLa propuesta inicial contempla muros cortina acristalados orientados hacia el occidente sin protección solar y un único sistema de pórticos flexibles sin arriostramiento adicional, mientras una alternativa bioclimática propone ventilación cruzada, celosías horizontales y pórticos con muros estructurales de concreto reforzado.',
+      'Caso arquitectónico y normativo original elaborado para saber+ (referencias: Ley 388 de 1997 y NSR-10).',
+      'CC BY 4.0'
+    ) returning id into v_stim_id;
+
+    select id into v_comp_id from public.competencies where module_id = v_ep and name = 'Argumentación espacial y normativa';
+    insert into public.questions (module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip, origin, fingerprint)
+    values (
+      v_ep, v_comp_id, v_stim_id, 'single_choice', 'medium',
+      'Desde la perspectiva bioclimática descrita en el caso, ¿por qué resulta inadecuada la fachada de muros cortina acristalados sin protección solar orientada al occidente?',
+      'En climas cálido-húmedos, el sol de la tarde incide con ángulos bajos desde el occidente, produciendo una fuerte ganancia térmica por radiación (efecto invernadero) en fachadas acristaladas desprotegidas.',
+      'En diseño bioclimático tropical, prioriza orientación norte-sur, protección solar vertical en fachadas oriente-occidente y ventilación cruzada.',
+      'curated', 'seed-ep-001'
+    ) returning id into v_q_id;
+
+    insert into public.question_options (question_id, label, content_markdown, is_correct, explanation, sort_order) values
+      (v_q_id, 'A', 'Incrementa la ganancia térmica vespertina y la demanda de climatización mecánica.', true, 'Correcta: la radiación solar directa de la tarde sobre vidrio sin control solar sobrecalienta el interior.', 1),
+      (v_q_id, 'B', 'Impide completamente la iluminación natural durante las horas de la mañana.', false, 'El vidrio sí permite el paso de luz; el problema central es la sobrecarga térmica vespertina.', 2),
+      (v_q_id, 'C', 'Incumple las normas de cesión de espacio público efectivo de la Ley 388.', false, 'La cesión de espacio público se refiere a áreas urbanas abiertas, no al tipo de vidrio de la fachada.', 3),
+      (v_q_id, 'D', 'Reduce la velocidad de los vientos predominantes provenientes del oriente.', false, 'La orientación de la fachada no detiene el viento exterior, sino que la hermeticidad impide la ventilación cruzada.', 4);
+
+    select id into v_comp_id from public.competencies where module_id = v_ep and name = 'Comprensión proyectual y urbana';
+    insert into public.questions (module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip, origin, fingerprint)
+    values (
+      v_ep, v_comp_id, v_stim_id, 'single_choice', 'medium',
+      'Dado que el centro cívico se clasifica en el Grupo de Uso III de la NSR-10, ¿qué criterio estructural justifica priorizar pórticos con muros estructurales sobre un sistema excesivamente flexible?',
+      'Las edificaciones de atención comunitaria requieren un desempeño sísmico más estricto; combinar pórticos con muros estructurales aumenta la rigidez lateral y controla las derivas.',
+      'Relaciona el sistema estructural con el grupo de uso, la rigidez lateral y el control de desplazamientos (derivas).',
+      'curated', 'seed-ep-002'
+    ) returning id into v_q_id;
+
+    insert into public.question_options (question_id, label, content_markdown, is_correct, explanation, sort_order) values
+      (v_q_id, 'A', 'Permite eliminar los estudios de suelos y cimentaciones profundas.', false, 'Ningún sistema estructural reemplaza la obligación de realizar estudios geotécnicos.', 1),
+      (v_q_id, 'B', 'Aumenta la rigidez lateral y reduce las derivas para proteger la continuidad de uso comunitario.', true, 'Correcta: los muros estructurales aportan rigidez clave para cumplir el desempeño esperado en el Grupo III.', 2),
+      (v_q_id, 'C', 'Facilita construir fachadas acristaladas sin necesidad de protección solar.', false, 'La elección estructural no resuelve las cargas térmicas solares.', 3),
+      (v_q_id, 'D', 'Disminuye la exigencia del coeficiente de importancia sísmica asignado.', false, 'El coeficiente de importancia depende del uso de la edificación, no del sistema estructural elegido.', 4);
+
+    insert into public.questions (module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip, origin, fingerprint)
+    values (
+      v_ep, v_comp_id, v_stim_id, 'single_choice', 'low',
+      'De acuerdo con la Ley 388 de 1997 y el contexto del lote, ¿cuál decisión proyectual fortalece directamente la dimensión urbana del proyecto?',
+      'Integrar plazoletas sombreadas, recorridos peatonales accesibles y conexión con las vías circundantes materializa el espacio público efectivo exigido por el POT.',
+      'La dimensión urbana estudia cómo el edificio dialoga con el tejido existente, la movilidad peatonal y el espacio público.',
+      'curated', 'seed-ep-003'
+    ) returning id into v_q_id;
+
+    insert into public.question_options (question_id, label, content_markdown, is_correct, explanation, sort_order) values
+      (v_q_id, 'A', 'Cerrar el lote perimetralmente con muros ciegos para controlar el acceso peatonal.', false, 'Los muros ciegos fragmentan el espacio urbano y desincentivan el uso comunitario.', 1),
+      (v_q_id, 'B', 'Destinar todo el primer nivel exclusivamente a parqueaderos privados subterráneos y rampa frontal.', false, 'Priorizar vehículos sobre peatones debilita la vitalidad urbana exigida en una dotación pública.', 2),
+      (v_q_id, 'C', 'Articular una plazoleta pública arborizada en el primer piso conectada a la red peatonal del barrio.', true, 'Correcta: aporta espacio público efectivo, accesibilidad y confort microclimático.', 3),
+      (v_q_id, 'D', 'Elevar el edificio sobre un podio inaccesible sin rampas ni continuidad de andenes.', false, 'Aísla la biblioteca del entorno e incumple criterios de accesibilidad universal.', 4);
+
+    select id into v_comp_id from public.competencies where module_id = v_ep and name = 'Argumentación espacial y normativa';
+    insert into public.questions (module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip, origin, fingerprint)
+    values (
+      v_ep, v_comp_id, v_stim_id, 'single_choice', 'high',
+      'Para aprovechar los vientos predominantes de oriente a occidente en la biblioteca, ¿cuál estrategia de implantación y sección resulta más efectiva?',
+      'Disponer el eje longitudinal perpendicular al viento, con aberturas opuestas protegidas y cubierta ventilada (efecto chimenea), favorece la renovación continua del aire sin sobrecarga solar.',
+      'Recuerda el principio de ventilación cruzada: entrada en zona de presión positiva y salida alta o en zona de presión negativa.',
+      'curated', 'seed-ep-004'
+    ) returning id into v_q_id;
+
+    insert into public.question_options (question_id, label, content_markdown, is_correct, explanation, sort_order) values
+      (v_q_id, 'A', 'Configurar plantas profundas sin patios ni aberturas opuestas para conservar aire frío.', false, 'Sin aberturas opuestas el aire se estanca y aumenta el bochorno interior.', 1),
+      (v_q_id, 'B', 'Ubicar el volumen principal sellado contra el lindero oriental sin vanos.', false, 'Bloquear la cara de barlovento impide la entrada natural de los vientos predominantes.', 2),
+      (v_q_id, 'C', 'Integrar aberturas orientadas al flujo de viento con salida en cubierta alta y protección solar exterior.', true, 'Correcta: combina ventilación cruzada con extracción térmica vertical y sombra.', 3),
+      (v_q_id, 'D', 'Reemplazar las cubiertas ventiladas por una losa negra horizontal expuesta sin aislamiento.', false, 'Una superficie oscura horizontal maximiza la absorción de radiación solar y empeora el confort.', 4);
+  end if;
+
+  -- =========================================================================
+  -- FORMULACION DE PROYECTOS DE INGENIERIA (4 original items + AON/CPM table)
+  -- =========================================================================
+  if not exists (select 1 from public.questions where fingerprint = 'seed-fpi-001') then
+    insert into public.stimuli (module_id, title, content_type, body_markdown, source_citation, license)
+    values (
+      v_fpi,
+      'Red de actividades (AON/CPM): Planta Comunitaria de Tratamiento de Agua',
+      'table',
+      E'Un equipo de ingeniería diseña e instala una planta modular de potabilización para una vereda. La planeación preliminar resume las actividades críticas en la siguiente tabla (duraciones en semanas):\n\n| Actividad | Descripción | Duración | Precedentes |\n| --- | --- | --- | --- |\n| A | Estudio de suelos y calidad de agua | 3 | — |\n| B | Trámites ambientales y permisos | 4 | A |\n| C | Diseño electromecánico e hidráulico | 6 | A |\n| D | Obra civil y cimentación | 5 | B |\n| E | Montaje, pruebas y puesta en marcha | 4 | C, D |\n\nAdicionalmente, un concejal propone omitir la actividad B para ahorrar cuatro semanas argumentando que la comunidad necesita el agua de inmediato.',
+      'Caso parametrizado original de ingeniería para saber+ (metodología AON/CPM y ética profesional).',
+      'CC BY 4.0'
+    ) returning id into v_stim_id;
+
+    select id into v_comp_id from public.competencies where module_id = v_fpi and name = 'Formulación y evaluación metodológica';
+    insert into public.questions (module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip, origin, fingerprint)
+    values (
+      v_fpi, v_comp_id, v_stim_id, 'single_choice', 'medium',
+      'Con base en la red de actividades presentada, ¿cuál es la ruta crítica y la duración mínima total del proyecto?',
+      'Ruta A → B → D → E = 3 + 4 + 5 + 4 = 16 semanas. Ruta A → C → E = 3 + 6 + 4 = 13 semanas. La ruta crítica es la de mayor duración: A–B–D–E (16 semanas).',
+      'La ruta crítica siempre corresponde al camino más largo a través de la red de precedencias.',
+      'curated', 'seed-fpi-001'
+    ) returning id into v_q_id;
+
+    insert into public.question_options (question_id, label, content_markdown, is_correct, explanation, sort_order) values
+      (v_q_id, 'A', 'A–C–E con duración mínima de 13 semanas.', false, 'Es una ruta paralela más corta; no determina el tiempo mínimo total del proyecto.', 1),
+      (v_q_id, 'B', 'A–B–D–E con duración mínima de 16 semanas.', true, 'Correcta: 3 + 4 + 5 + 4 = 16 semanas es el camino más largo y define la ruta crítica.', 2),
+      (v_q_id, 'C', 'A–B–C–D–E con duración mínima de 22 semanas.', false, 'Suma todas las actividades en serie ignorando que C y (B→D) se ejecutan en paralelo.', 3),
+      (v_q_id, 'D', 'B–D–E con duración mínima de 13 semanas.', false, 'Omite la actividad inicial A, predecesora obligatoria de B y C.', 4);
+
+    insert into public.questions (module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip, origin, fingerprint)
+    values (
+      v_fpi, v_comp_id, v_stim_id, 'single_choice', 'medium',
+      '¿Cuál es la holgura total disponible en la actividad C (diseño electromecánico e hidráulico)?',
+      'La ruta A–C–E dura 13 semanas frente a las 16 semanas de la ruta crítica A–B–D–E. Por tanto, la actividad C tiene una holgura total de 16 − 13 = 3 semanas.',
+      'Holgura total = duración de la ruta crítica menos la duración máxima de la ruta que contiene la actividad.',
+      'curated', 'seed-fpi-002'
+    ) returning id into v_q_id;
+
+    insert into public.question_options (question_id, label, content_markdown, is_correct, explanation, sort_order) values
+      (v_q_id, 'A', '0 semanas, porque pertenece a la ruta crítica.', false, 'C no pertenece a la ruta crítica (A–B–D–E).', 1),
+      (v_q_id, 'B', '1 semana.', false, 'No coincide con la diferencia entre 16 y 13 semanas.', 2),
+      (v_q_id, 'C', '3 semanas.', true, 'Correcta: C puede retrasarse hasta 3 semanas (16 − 13) sin afectar el fin del proyecto.', 3),
+      (v_q_id, 'D', '6 semanas.', false, 'Confunde la holgura con la duración propia de la actividad C.', 4);
+
+    select id into v_comp_id from public.competencies where module_id = v_fpi and name = 'Responsabilidad disciplinar y ética';
+    insert into public.questions (module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip, origin, fingerprint)
+    values (
+      v_fpi, v_comp_id, v_stim_id, 'single_choice', 'low',
+      'Frente a la propuesta de omitir los trámites y permisos ambientales (actividad B) para acelerar la obra, ¿cuál es la actuación éticamente responsable del ingeniero?',
+      'La ética profesional y la normatividad exigen priorizar la salud pública, la sostenibilidad ambiental y el cumplimiento legal antes que presiones políticas de tiempo.',
+      'En dilemas éticos de ingeniería, nunca sacrifiques seguridad, legalidad ni evaluación ambiental por ahorrar plazo o costo.',
+      'curated', 'seed-fpi-003'
+    ) returning id into v_q_id;
+
+    insert into public.question_options (question_id, label, content_markdown, is_correct, explanation, sort_order) values
+      (v_q_id, 'A', 'Aceptar la omisión porque la presión social justifica incumplir requisitos ambientales.', false, 'Vulnera el código ético de la ingeniería y expone a la comunidad a riesgos sanitarios y legales.', 1),
+      (v_q_id, 'B', 'Rechazar la omisión y proponer soluciones temporales seguras o gestión paralela de trámites sin violar la ley.', true, 'Correcta: protege la legalidad, el ambiente y la salud comunitaria buscando alternativas técnicas viables.', 2),
+      (v_q_id, 'C', 'Iniciar la obra civil en secreto y tramitar el permiso después de la inauguración.', false, 'Es una práctica ilegal que puede causar sanciones, demoliciones o contaminación.', 3),
+      (v_q_id, 'D', 'Eliminar el estudio de calidad de agua (actividad A) para compensar el tiempo.', false, 'Agravaría el riesgo sanitario sobre los usuarios finales.', 4);
+
+    select id into v_comp_id from public.competencies where module_id = v_fpi and name = 'Entorno y caracterización del proyecto';
+    insert into public.questions (module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip, origin, fingerprint)
+    values (
+      v_fpi, v_comp_id, v_stim_id, 'single_choice', 'high',
+      'Durante la caracterización del entorno para formular la planta, ¿qué combinación agrupa condiciones técnicas, ambientales y socioeconómicas pertinentes?',
+      'Una formulación integral articula variables técnicas (caudal/calidad), ambientales (vertimientos/fuente hídrica) y socioeconómicas (capacidad de pago/mantenimiento comunitario).',
+      'Verifica que la opción incluya de forma equilibrada las tres dimensiones consultadas en el enunciado.',
+      'curated', 'seed-fpi-004'
+    ) returning id into v_q_id;
+
+    insert into public.question_options (question_id, label, content_markdown, is_correct, explanation, sort_order) values
+      (v_q_id, 'A', 'Caudal y calidad del agua cruda, impacto de lodos residuales y capacidad comunitaria de pago tarifario.', true, 'Correcta: integra simultáneamente criterios técnicos, ambientales y socioeconómicos.', 1),
+      (v_q_id, 'B', 'Color de las tuberías, logotipo de la alcaldía y eslogan publicitario.', false, 'Son elementos estéticos o de comunicación sin peso técnico, ambiental ni socioeconómico.', 2),
+      (v_q_id, 'C', 'Número de seguidores en redes sociales y marca del software de oficina.', false, 'No caracterizan la viabilidad física, ambiental ni social de una planta de tratamiento.', 3),
+      (v_q_id, 'D', 'Únicamente la disponibilidad de madera para el mobiliario administrativo.', false, 'Omite por completo los factores hídricos, ambientales y económicos del proyecto.', 4);
+  end if;
+
+  -- Backfill stimuli on existing seeded questions so all 9 modules share Lectura Crítica UX
+  if exists (select 1 from public.questions where fingerprint = 'seed-lc-004' and stimulus_id is null) then
+    insert into public.stimuli (module_id, title, content_type, body_markdown, source_citation, license)
+    values (v_lc, 'Notas sobre salud pública y evaluación lógica', 'text', 'En el análisis de políticas públicas suelen formularse generalizaciones amplias sobre el impacto esperado de las intervenciones preventivas. Evaluar la validez lógica de una proposición universal exige identificar si admite o no excepciones comprobables en la práctica: basta un único contraejemplo empírico para refutar una regla formulada en términos absolutos ("toda", "ninguna", "siempre").', 'Texto original elaborado para saber+ (uso educativo abierto).', 'CC BY 4.0')
+    returning id into v_stim_id;
+    update public.questions set stimulus_id = v_stim_id where fingerprint = 'seed-lc-004';
+  end if;
+
+  if exists (select 1 from public.questions where fingerprint = 'seed-rc-004' and stimulus_id is null) then
+    insert into public.stimuli (module_id, title, content_type, body_markdown, source_citation, license)
+    values (v_rc, 'Experimento de probabilidad con dados equilibrados', 'text', 'En un experimento de estadística básica se lanza un dado convencional de seis caras numeradas del 1 al 6, fabricado con distribución de masa uniforme (equilibrado). Se registra el resultado de cada lanzamiento de manera consecutiva sin alterar las condiciones físicas del dado ni de la superficie.', 'Contexto original elaborado para saber+.', 'CC BY 4.0')
+    returning id into v_stim_id;
+    update public.questions set stimulus_id = v_stim_id where fingerprint = 'seed-rc-004';
+  end if;
+
+  if exists (select 1 from public.questions where module_id = v_cc and stimulus_id is null) then
+    insert into public.stimuli (module_id, title, content_type, body_markdown, source_citation, license)
+    values (v_cc, 'Marco de convivencia, derechos y decisiones públicas', 'text', 'En un Estado social de derecho como el consagrado en la Constitución Política de Colombia, las decisiones administrativas y los conflictos comunitarios involucran múltiples actores con intereses legítimos en tensión (económicos, ambientales, de convivencia y de acceso a servicios). La resolución democrática exige transparencia, mecanismos constitucionales idóneos y análisis imparcial de cada perspectiva.', 'Síntesis educativa basada en la Constitución Política de Colombia.', 'CC BY 4.0')
+    returning id into v_stim_id;
+    update public.questions set stimulus_id = v_stim_id where module_id = v_cc and stimulus_id is null;
+  end if;
+
+  if exists (select 1 from public.questions where module_id = v_ce and stimulus_id is null) then
+    insert into public.stimuli (module_id, title, content_type, body_markdown, source_citation, license)
+    values (v_ce, 'Guía de redacción argumentativa', 'prompt', E'Para esta prueba cuentas con 40 minutos en total (se recomienda dedicar 10 minutos a planear tus ideas y 30 minutos a redactar y revisar).\n\nEstructura sugerida:\n• Introducción: contextualiza la situación problemática y presenta tu tesis clara.\n• Desarrollo: expón al menos dos argumentos sólidos sustentados con ejemplos o razones.\n• Conclusión: retoma tu postura y cierra con una reflexión coherente.\n\nCriterios de evaluación:\n1. Planteamiento definido (40%)\n2. Organización textual (30%)\n3. Forma de expresión, cohesión y claridad (30%)', 'Rúbrica pedagógica original para saber+.', 'CC BY 4.0')
+    returning id into v_stim_id;
+    update public.questions set stimulus_id = v_stim_id where module_id = v_ce and stimulus_id is null;
+  end if;
+
+  if exists (select 1 from public.questions where module_id = v_en and stimulus_id is null) then
+    insert into public.stimuli (module_id, title, content_type, body_markdown, source_citation, license)
+    values (v_en, 'English Practice Context (CEFR A1–B2)', 'conversation', E'Read each item carefully and focus on the communicative context, grammar clues, and vocabulary meaning.\n\n• Vocabulary & Definitions: identify the word that best matches the description.\n• Everyday Conversations: choose the most natural and polite response for the speaker.\n• Grammar in Context (Cloze): pay attention to verb tense markers (e.g., "by the time") and logical connectors (contrast, cause, result).', 'Practice guidelines created for saber+.', 'CC BY 4.0')
+    returning id into v_stim_id;
+    update public.questions set stimulus_id = v_stim_id where module_id = v_en and stimulus_id is null;
+  end if;
+
+  if exists (select 1 from public.questions where fingerprint = 'seed-ds-004' and stimulus_id is null) then
+    insert into public.stimuli (module_id, title, content_type, body_markdown, source_citation, license)
+    values (v_ds, 'Principios de Arquitectura Limpia (Clean Architecture)', 'text', 'En una arquitectura por capas estricta (Presentación → Aplicación → Dominio ← Infraestructura), la regla de dependencia establece que las dependencias del código fuente solo deben apuntar hacia adentro, hacia las políticas de alto nivel. El dominio contiene entidades y reglas de negocio puras, completamente aisladas de frameworks web, controladores REST o SDKs de bases de datos.', 'Síntesis técnica elaborada para saber+.', 'CC BY 4.0')
+    returning id into v_stim_id;
+    update public.questions set stimulus_id = v_stim_id where fingerprint = 'seed-ds-004';
+  end if;
+
+  if exists (select 1 from public.questions where module_id = v_fp and stimulus_id is null) then
+    insert into public.stimuli (module_id, title, content_type, body_markdown, source_citation, license)
+    values (v_fp, 'Marco de referencia: Formulación, Evaluación y Control de Proyectos', 'text', 'Un proyecto viable integra estudios complementarios (mercado, técnico, administrativo, legal y financiero). En el flujo de caja, los desembolsos previos a la operación constituyen la inversión inicial; durante la operación se analizan costos fijos, costos variables y punto de equilibrio; y en la ejecución se emplea la Gestión del Valor Ganado (EVM) mediante indicadores como CPI = EV/AC y SPI = EV/PV.', 'Síntesis metodológica elaborada para saber+.', 'CC BY 4.0')
+    returning id into v_stim_id;
+    update public.questions set stimulus_id = v_stim_id where module_id = v_fp and stimulus_id is null;
+  end if;
+
+  -- =========================================================================
   -- OPEN STUDY RESOURCES (reading, video, audio, forum — all 9 modules)
   -- =========================================================================
   insert into public.study_resources (module_id, title, resource_type, url, author_or_source, license, summary, is_official)
   values
+    (v_ep, 'Ley 388 de 1997 — Ordenamiento Territorial (Función Pública)', 'reading', 'https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=339', 'Función Pública Colombia', 'Dominio público', 'Marco legal oficial sobre Planes de Ordenamiento Territorial (POT/PBOT/EOT) y espacio público.', true),
+    (v_ep, 'Arquitectura bioclimática y urbana — Wikipedia ES', 'reading', 'https://es.wikipedia.org/wiki/Arquitectura_bioclim%C3%A1tica', 'Wikipedia en español', 'CC BY-SA 4.0', 'Principios de orientación, ventilación cruzada, control solar y sostenibilidad en el proyecto arquitectónico.', false),
+    (v_fpi, 'Método de la ruta crítica (CPM) — Wikipedia ES', 'reading', 'https://es.wikipedia.org/wiki/M%C3%A9todo_de_la_ruta_cr%C3%ADtica', 'Wikipedia en español', 'CC BY-SA 4.0', 'Fundamentos de redes de actividades AON/CPM, precedencias, duraciones y cálculo de holguras.', false),
+    (v_fpi, 'Código de ética para el ejercicio de la ingeniería — COPNIA', 'reading', 'https://www.copnia.gov.co/nuestra-entidad/normatividad/ley-842-de-2003', 'COPNIA Colombia', 'Acceso público oficial', 'Deberes y responsabilidad social, técnica, legal y ambiental del ingeniero en Colombia.', true),
     (v_lc, 'Guía de lectura crítica y argumentación — Wikiversidad', 'reading', 'https://es.wikiversity.org/wiki/Lectura_cr%C3%ADtica', 'Wikiversidad', 'CC BY-SA 4.0', 'Fundamentos abiertos sobre inferencia, conectores y evaluación de tesis.', false),
     (v_lc, 'Canal público sobre pensamiento crítico y falacias', 'video', 'https://www.youtube.com/results?search_query=lectura+critica+saber+pro', 'YouTube Educación', 'Público', 'Explicaciones en video sobre estrategias de lectura literal, inferencial y crítica.', false),
     (v_lc, 'Guías de orientación Saber Pro', 'reading', 'https://www.icfes.gov.co/evaluaciones-icfes/saber-pro/', 'ICFES', 'Acceso público oficial', 'Marco de referencia y características generales de los módulos Saber Pro.', true),

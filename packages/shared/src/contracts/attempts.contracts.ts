@@ -1,4 +1,4 @@
-import type { StudyResourceDto } from './modules.contracts.js';
+import type { ModuleCategory, StudyResourceDto } from './modules.contracts.js';
 
 export type AttemptMode = 'random' | 'retry_full' | 'retry_incorrect';
 
@@ -55,6 +55,7 @@ export interface AttemptSessionDto {
   moduleId: string;
   moduleSlug: string;
   moduleName: string;
+  moduleCategory: ModuleCategory;
   supportsEssay: boolean;
   parentAttemptId: string | null;
   mode: AttemptMode;
@@ -133,6 +134,7 @@ export interface AttemptReviewDto {
   moduleId: string;
   moduleSlug: string;
   moduleName: string;
+  moduleCategory: ModuleCategory;
   supportsEssay: boolean;
   parentAttemptId: string | null;
   mode: AttemptMode;

@@ -12,7 +12,7 @@ export class ListExamModulesUseCase {
     private readonly repository: ExamModulesRepository,
   ) {}
 
-  execute(userId: string): Promise<ExamModuleSummaryDto[]> {
+  execute(userId?: string): Promise<ExamModuleSummaryDto[]> {
     return this.repository.listForUser(userId);
   }
 }

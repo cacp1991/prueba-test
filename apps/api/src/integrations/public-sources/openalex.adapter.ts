@@ -22,9 +22,9 @@ const MODULE_QUERIES: Record<string, string> = {
   ingles: 'english language learning CEFR reading',
   'comunicacion-escrita': 'academic writing argumentation higher education',
   'diseno-de-software': 'clean architecture software design UML',
+  'estudio-proyectual': 'bioclimatic architecture urban planning design',
+  'formulacion-proyectos-ingenieria': 'engineering project management critical path sustainability',
   'formulacion-proyectos': 'project management earned value feasibility study',
-  'pensamiento-cientifico': 'statistical inference probability education',
-  'simulacro-integral': 'higher education standardized assessment',
 };
 
 @Injectable()
