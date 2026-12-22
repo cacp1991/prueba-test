@@ -10,11 +10,10 @@ import {
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { SaberIconComponent } from '../../../../shared/ui/saber-icon.component';
-import { StimulusChartComponent } from '../../../../shared/ui/stimulus-chart.component';
+import { StimulusViewerComponent } from '../../../../shared/ui/stimulus-viewer.component';
 import {
   cleanDisplayText,
   computeStimulusRangeLabel,
-  parseStimulusBlocks,
 } from '../../../../shared/utils/stimulus-blocks.util';
 import {
   DownloadAttemptPdfUseCase,
@@ -34,7 +33,7 @@ import { ExamReviewComponent } from '../components/exam-review.component';
 @Component({
   selector: 'app-exam-runner-page',
   standalone: true,
-  imports: [FormsModule, RouterLink, ExamReviewComponent, SaberIconComponent, StimulusChartComponent],
+  imports: [FormsModule, RouterLink, ExamReviewComponent, SaberIconComponent, StimulusViewerComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (loading()) {
@@ -92,44 +91,7 @@ import { ExamReviewComponent } from '../components/exam-review.component';
               </div>
 
               @if (q.stimulus; as st) {
-                <h2 class="reading-title">{{ cleanText(st.title) }}</h2>
-                <div class="reading-body">
-                  @for (block of stimulusBlocks(); track $index) {
-                    @if (block.type === 'text') {
-                      <p class="reading-text">{{ block.content }}</p>
-                    } @else {
-                      <div class="table-wrap">
-                        <table class="stimulus-table">
-                          <thead>
-                            <tr>
-                              @for (head of block.headers; track $index) {
-                                <th>{{ head }}</th>
-                              }
-                            </tr>
-                          </thead>
-                          <tbody>
-                            @for (row of block.rows; track $index) {
-                              <tr>
-                                @for (cell of row; track $index) {
-                                  <td>{{ cell }}</td>
-                                }
-                              </tr>
-                            }
-                          </tbody>
-                        </table>
-                      </div>
-                      <app-stimulus-chart
-                        [headers]="block.headers"
-                        [rows]="block.rows"
-                        [title]="cleanText(st.title)"
-                      />
-                    }
-                  }
-                </div>
-
-                @if (st.sourceCitation) {
-                  <p class="reading-citation">{{ st.sourceCitation }}</p>
-                }
+                <app-stimulus-viewer [stimulus]="st" />
               } @else {
                 <h2 class="reading-title">{{ q.competencyName }}</h2>
                 <p class="reading-text">
@@ -696,11 +658,6 @@ export class ExamRunnerPage implements OnInit, OnDestroy {
   });
 
   protected readonly cleanText = cleanDisplayText;
-
-  protected readonly stimulusBlocks = computed(() => {
-    const body = this.currentQuestion()?.stimulus?.bodyMarkdown ?? '';
-    return parseStimulusBlocks(body);
-  });
 
   protected readonly stimulusRange = computed(() => {
     const s = this.session();

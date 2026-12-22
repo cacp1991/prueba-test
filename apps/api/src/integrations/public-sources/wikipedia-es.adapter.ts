@@ -1,4 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import {
+  AI_QUESTION_GENERATOR_PORT,
+  type AiQuestionGeneratorPort,
+} from '../ai-generator/ai-generator.port.js';
 import type { ContentSourcePort, GeneratedContentBatch } from './public-source.port.js';
 
 interface WikipediaSummaryResponse {
@@ -11,9 +15,32 @@ interface WikipediaSummaryResponse {
   };
 }
 
+const CITIZENSHIP_TOPICS = [
+  'Acción_de_tutela',
+  'Constitución_de_Colombia_de_1991',
+  'Derechos_fundamentales',
+  'Consulta_previa',
+  'Defensoría_del_Pueblo_(Colombia)',
+  'Corte_Constitucional_de_Colombia',
+];
+
+const PROJECTUAL_TOPICS = [
+  'Arquitectura_bioclimática',
+  'Urbanismo',
+  'Plan_de_Ordenamiento_Territorial',
+  'Arquitectura_sostenible',
+  'Espacio_público',
+];
+
 @Injectable()
 export class WikipediaEsSourceAdapter implements ContentSourcePort {
   readonly sourceName = 'wikipedia' as const;
+  private readonly logger = new Logger(WikipediaEsSourceAdapter.name);
+
+  constructor(
+    @Inject(AI_QUESTION_GENERATOR_PORT)
+    private readonly aiGenerator: AiQuestionGeneratorPort,
+  ) {}
 
   async fetchBatch(moduleSlug: string, count: number): Promise<GeneratedContentBatch> {
     const safeCount = Math.min(Math.max(count, 1), 3);
@@ -22,7 +49,14 @@ export class WikipediaEsSourceAdapter implements ContentSourcePort {
     const questions: GeneratedContentBatch['questions'] = [];
 
     for (let i = 0; i < safeCount; i++) {
-      const response = await fetch('https://es.wikipedia.org/api/rest_v1/page/random/summary', {
+      const endpoint =
+        moduleSlug === 'competencias-ciudadanas'
+          ? `https://es.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(CITIZENSHIP_TOPICS[Math.floor(Math.random() * CITIZENSHIP_TOPICS.length)]!)}`
+          : moduleSlug === 'estudio-proyectual'
+            ? `https://es.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(PROJECTUAL_TOPICS[Math.floor(Math.random() * PROJECTUAL_TOPICS.length)]!)}`
+            : 'https://es.wikipedia.org/api/rest_v1/page/random/summary';
+
+      const response = await fetch(endpoint, {
         headers: { 'User-Agent': 'SaberProSimulator/1.0 (educational project)' },
         signal: AbortSignal.timeout(8000),
       });
@@ -41,16 +75,6 @@ export class WikipediaEsSourceAdapter implements ContentSourcePort {
         `https://es.wikipedia.org/wiki/${encodeURIComponent(data.title)}`;
       const key = `wiki-${moduleSlug}-${Date.now()}-${i}`;
 
-      stimuli.push({
-        clientKey: key,
-        title: data.title,
-        contentType: 'text',
-        bodyMarkdown: data.extract,
-        sourceCitation: `Wikipedia en español. "${data.title}".`,
-        sourceUrl: pageUrl,
-        license: 'CC BY-SA 4.0',
-      });
-
       resources.push({
         title: `Lectura recomendada: ${data.title}`,
         resourceType: 'reading',
@@ -61,9 +85,48 @@ export class WikipediaEsSourceAdapter implements ContentSourcePort {
         isOfficial: false,
       });
 
+      if (
+        (moduleSlug === 'competencias-ciudadanas' || moduleSlug === 'estudio-proyectual') &&
+        this.aiGenerator.isConfigured()
+      ) {
+        try {
+          const generated = await this.aiGenerator.generateDomainQuestions({
+            moduleSlug,
+            sourceTag: 'wikipedia',
+            title: data.title,
+            bodyMarkdown: data.extract,
+            sourceCitation: `Wikipedia en español. "${data.title}".`,
+            sourceUrl: pageUrl,
+            license: 'CC BY-SA 4.0',
+            questionCount: 2,
+          });
+          stimuli.push(generated.stimulus);
+          questions.push(...generated.questions);
+          continue;
+        } catch (err) {
+          this.logger.warn(
+            `AI generation failed for Wikipedia ES "${data.title}": ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
+
+      stimuli.push({
+        clientKey: key,
+        title: data.title,
+        contentType: 'text',
+        bodyMarkdown: data.extract,
+        sourceCitation: `Wikipedia en español. "${data.title}".`,
+        sourceUrl: pageUrl,
+        license: 'CC BY-SA 4.0',
+      });
+
       questions.push({
         competencyName:
-          moduleSlug === 'competencias-ciudadanas' ? 'Multiperspectivismo y argumentación' : 'Articulación global',
+          moduleSlug === 'competencias-ciudadanas'
+            ? 'Multiperspectivismo y argumentación'
+            : moduleSlug === 'estudio-proyectual'
+              ? 'Comprensión proyectual y urbana'
+              : 'Articulación global',
         stimulusKey: key,
         questionType: 'single_choice',
         difficulty: 'medium',

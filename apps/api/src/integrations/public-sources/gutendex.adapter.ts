@@ -122,6 +122,32 @@ export class GutendexSourceAdapter implements ContentSourcePort {
             `AI generation failed for Gutendex book ${book.id}: ${err instanceof Error ? err.message : String(err)}`,
           );
         }
+      } else if (moduleSlug === 'ingles' && this.aiGenerator.isConfigured()) {
+        try {
+          const isCloze = Math.random() < 0.5;
+          const generated = await this.aiGenerator.generateDomainQuestions({
+            moduleSlug: 'ingles',
+            sourceTag: 'gutendex',
+            title: book.title,
+            bodyMarkdown: excerpt,
+            contentType: 'text',
+            sourceCitation: citation,
+            sourceUrl: bookUrl,
+            license: 'Public Domain',
+            questionCount: 3,
+            questionType: isCloze ? 'cloze' : 'single_choice',
+            optionCount: isCloze ? 3 : 4,
+            partLabel: isCloze
+              ? 'Part 4 — Cloze text completion (A-C)'
+              : 'Part 5 — Reading comprehension (A-D)',
+          });
+          stimuli.push(generated.stimulus);
+          questions.push(...generated.questions);
+        } catch (err) {
+          this.logger.warn(
+            `AI English generation failed for Gutendex book ${book.id}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
       } else {
         stimuli.push({
           title: book.title,

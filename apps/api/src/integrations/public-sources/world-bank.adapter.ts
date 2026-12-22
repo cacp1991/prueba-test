@@ -4,6 +4,7 @@ import {
   AI_QUESTION_GENERATOR_PORT,
   type AiQuestionGeneratorPort,
 } from '../ai-generator/ai-generator.port.js';
+import { buildProjectFinanceBatch } from '../project-engine/project-math.engine.js';
 import {
   buildDeterministicBatchFromDataset,
   buildVerifiedSeedsFromSeries,
@@ -207,6 +208,35 @@ export class WorldBankSourceAdapter implements ContentSourcePort {
 
       const seeds = buildVerifiedSeedsFromSeries(dataset, { randomizeVariant: true });
       if (seeds.length === 0) {
+        continue;
+      }
+
+      if (moduleSlug === 'formulacion-proyectos') {
+        const financeBatch = buildProjectFinanceBatch({
+          sourceCitation: dataset.sourceCitation,
+          sourceUrl: indicatorUrl,
+          license: 'CC BY 4.0',
+          sourceTag: 'worldbank',
+          contextNote: `${spec.title} ${country.name} pasó de ${rows[0]!.value} a ${rows[rows.length - 1]!.value} ${spec.unit} entre ${firstYear} y ${lastYear}.`,
+        });
+        if (this.aiGenerator.isConfigured()) {
+          try {
+            const generated = await this.aiGenerator.generateVerifiedProjectMathQuestions({
+              stimulus: financeBatch.stimulus,
+              seeds: financeBatch.seeds,
+              sourceTag: 'worldbank',
+            });
+            stimuli.push(generated.stimulus);
+            questions.push(...generated.questions);
+            continue;
+          } catch (err) {
+            this.logger.warn(
+              `AI finance enrichment failed for WorldBank ${country.code}/${spec.code}, using deterministic TS math: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+        }
+        stimuli.push(financeBatch.stimulus);
+        questions.push(...financeBatch.fallbackQuestions);
         continue;
       }
 

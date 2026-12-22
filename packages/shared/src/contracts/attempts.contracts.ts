@@ -15,11 +15,18 @@ export interface StartAttemptRequestDto {
   questionCount?: number;
 }
 
+export interface StimulusMediaMetadataDto {
+  imageUrl?: string;
+  imageAlt?: string;
+  imageCaption?: string;
+}
+
 export interface AttemptStimulusDto {
   id: string;
   title: string;
   contentType: StimulusContentType;
   bodyMarkdown: string;
+  mediaMetadata?: StimulusMediaMetadataDto | null;
   sourceCitation: string | null;
   sourceUrl: string | null;
   license: string | null;

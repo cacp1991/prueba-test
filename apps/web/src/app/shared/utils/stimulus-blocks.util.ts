@@ -1,6 +1,7 @@
 export type StimulusBlock =
   | { type: 'text'; content: string }
-  | { type: 'table'; headers: string[]; rows: string[][] };
+  | { type: 'table'; headers: string[]; rows: string[][] }
+  | { type: 'mermaid'; code: string };
 
 function splitTableRow(line: string): string[] {
   return line
@@ -17,8 +18,8 @@ function isSeparatorRow(line: string): boolean {
 }
 
 /**
- * Safely parses stimulus markdown into plain text blocks and structured tables
- * without using innerHTML.
+ * Safely parses stimulus markdown into plain text blocks, structured tables,
+ * and fenced Mermaid.js diagrams without using innerHTML for user/AI prose.
  */
 export function parseStimulusBlocks(raw: string): StimulusBlock[] {
   const lines = raw.split(/\r?\n/);
@@ -36,9 +37,29 @@ export function parseStimulusBlocks(raw: string): StimulusBlock[] {
 
   while (i < lines.length) {
     const line = lines[i] ?? '';
+    const trimmed = line.trim();
+
+    if (/^```mermaid$/i.test(trimmed)) {
+      flushText();
+      const mermaidLines: string[] = [];
+      i += 1;
+      while (i < lines.length && !(lines[i] ?? '').trim().startsWith('```')) {
+        mermaidLines.push(lines[i] ?? '');
+        i += 1;
+      }
+      if (i < lines.length) {
+        i += 1; // skip closing fence
+      }
+      const code = mermaidLines.join('\n').trim();
+      if (code) {
+        blocks.push({ type: 'mermaid', code });
+      }
+      continue;
+    }
+
     const next = lines[i + 1] ?? '';
 
-    if (line.trim().startsWith('|') && next.trim().startsWith('|') && isSeparatorRow(next)) {
+    if (trimmed.startsWith('|') && next.trim().startsWith('|') && isSeparatorRow(next)) {
       flushText();
       const headers = splitTableRow(line);
       const rows: string[][] = [];

@@ -1,12 +1,42 @@
+import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { EssayEvaluationDto, ImportStimulusDto } from '@app/shared';
 import type {
   AiProviderName,
   AiQuestionGeneratorPort,
+  DomainGenerationInput,
+  EssayPromptTopicInput,
   GeneratedQuantitativeBatch,
   GeneratedReadingBatch,
   RawPassageInput,
+  SoftwareDesignInput,
+  VerifiedProjectMathInput,
 } from './ai-generator.port.js';
+import {
+  ARCHITECTURAL_PROJECT_SYSTEM_PROMPT,
+  buildEnglishSystemPrompt,
+  CITIZENSHIP_SYSTEM_PROMPT,
+  ENGINEERING_PROJECT_CONTEXT_SYSTEM_PROMPT,
+  ESSAY_PROMPT_SYSTEM_PROMPT,
+  ESSAY_RUBRIC_SYSTEM_PROMPT,
+  SEEDED_PROJECT_SYSTEM_PROMPT,
+  SOFTWARE_DESIGN_SYSTEM_PROMPT,
+} from './module-prompts.js';
+import {
+  CIUDADANAS_COMPETENCIES,
+  createChoiceBatchSchema,
+  FPI_COMPETENCIES,
+  generatedEssayEvaluationSchema,
+  generatedEssayPromptSchema,
+  generatedSeededProjectBatchSchema,
+  generatedSoftwareDesignBatchSchema,
+  INGLES_COMPETENCIES,
+  mapChoiceQuestionsToImport,
+  normalizeEssayEvaluation,
+  PROYECTUAL_COMPETENCIES,
+  verifyAndMapSeededProjectBatch,
+} from './module-question.schema.js';
 import {
   buildMarkdownTable,
   type QuantitativeDatasetInput,
@@ -153,6 +183,289 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
         };
       },
     );
+  }
+
+  /**
+   * Genera preguntas específicas por módulo (Competencias Ciudadanas, Estudio Proyectual,
+   * Formulación de Proyectos de Ingeniería e Inglés A–C / A–D / A–H) reutilizando el mismo
+   * pipeline de proveedores y validación Zod.
+   */
+  async generateDomainQuestions(input: DomainGenerationInput): Promise<GeneratedReadingBatch> {
+    const count = Math.min(Math.max(Math.round(input.questionCount ?? 3), 1), 5);
+    const optionCount = input.optionCount ?? 4;
+    const allLabels = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'] as const;
+    const allowedLabels = allLabels.slice(0, optionCount) as unknown as readonly [string, ...string[]];
+
+    const competencies =
+      input.moduleSlug === 'competencias-ciudadanas'
+        ? CIUDADANAS_COMPETENCIES
+        : input.moduleSlug === 'estudio-proyectual'
+          ? PROYECTUAL_COMPETENCIES
+          : input.moduleSlug === 'formulacion-proyectos-ingenieria'
+            ? FPI_COMPETENCIES
+            : INGLES_COMPETENCIES;
+
+    const systemPrompt =
+      input.moduleSlug === 'competencias-ciudadanas'
+        ? CITIZENSHIP_SYSTEM_PROMPT
+        : input.moduleSlug === 'estudio-proyectual'
+          ? ARCHITECTURAL_PROJECT_SYSTEM_PROMPT
+          : input.moduleSlug === 'formulacion-proyectos-ingenieria'
+            ? ENGINEERING_PROJECT_CONTEXT_SYSTEM_PROMPT
+            : buildEnglishSystemPrompt(allowedLabels, input.partLabel ?? `Part 5 (${allowedLabels[0]}-${allowedLabels.at(-1)})`);
+
+    const schema = createChoiceBatchSchema(competencies, allowedLabels, optionCount);
+    const userPrompt = [
+      input.moduleSlug === 'ingles'
+        ? `Generate exactly ${count} English exam questions (${input.partLabel ?? 'reading'}) based on the stimulus below.`
+        : `Genera exactamente ${count} preguntas en español basadas EXCLUSIVAMENTE en el siguiente caso/contexto.`,
+      `Título: ${input.title}`,
+      `Fuente: ${input.sourceCitation}`,
+      'Contexto:',
+      '"""',
+      input.bodyMarkdown,
+      '"""',
+    ].join('\n');
+
+    const stimulusKey = `${input.sourceTag}-stim-${createHash('sha256')
+      .update(`${input.moduleSlug}|${input.title}|${input.bodyMarkdown.slice(0, 120)}`)
+      .digest('hex')
+      .slice(0, 14)}`;
+
+    const stimulus: ImportStimulusDto = {
+      clientKey: stimulusKey,
+      title: input.title,
+      contentType: input.contentType ?? 'text',
+      bodyMarkdown: input.bodyMarkdown,
+      mediaMetadata: input.mediaMetadata,
+      sourceCitation: input.sourceCitation,
+      sourceUrl: input.sourceUrl,
+      license: input.license,
+    };
+
+    return this.executeWithProviderFallback(systemPrompt, userPrompt, (rawJson, provider) => {
+      const jsonText = extractJsonObject(rawJson);
+      const parsed: unknown = JSON.parse(jsonText);
+      const validated = schema.parse(parsed);
+      return {
+        provider,
+        stimulus,
+        questions: mapChoiceQuestionsToImport({
+          moduleSlug: input.moduleSlug,
+          sourceTag: input.sourceTag,
+          stimulusKey,
+          stimulusTitle: input.title,
+          questionType: input.questionType ?? 'single_choice',
+          allowedLabels,
+          questions: validated.questions,
+        }),
+      };
+    });
+  }
+
+  /**
+   * Enriquece casos de proyectos (AON/CPM, costos, VAN/VPN, TIR y sensibilidad) verificando
+   * aritméticamente cada respuesta contra las semillas calculadas en TypeScript.
+   */
+  async generateVerifiedProjectMathQuestions(
+    input: VerifiedProjectMathInput,
+  ): Promise<GeneratedQuantitativeBatch> {
+    const seedSpecs = input.seeds.map((s) => ({
+      seedId: s.seedId,
+      competencyName: s.competencyName,
+      difficulty: s.difficulty,
+      expectedAnswerDisplay: s.expectedAnswerDisplay,
+      expectedNumericValue: s.expectedNumericValue,
+      referencePrompt: s.promptMarkdown,
+      stepByStep: s.stepByStep,
+      verifiedOptions: s.options.map((o) => ({
+        label: o.label,
+        contentMarkdown: o.contentMarkdown,
+        isCorrect: o.isCorrect,
+      })),
+    }));
+
+    const userPrompt = [
+      `Genera exactamente ${input.seeds.length} preguntas en español basadas en el siguiente caso y semillas verificadas.`,
+      `Título: ${input.stimulus.title}`,
+      'Estímulo:',
+      input.stimulus.bodyMarkdown,
+      '',
+      'Semillas matemáticas verificadas en TypeScript:',
+      JSON.stringify(seedSpecs, null, 2),
+    ].join('\n');
+
+    return this.executeWithProviderFallback(
+      SEEDED_PROJECT_SYSTEM_PROMPT,
+      userPrompt,
+      (rawJson, provider) => {
+        const jsonText = extractJsonObject(rawJson);
+        const parsed: unknown = JSON.parse(jsonText);
+        const validated = generatedSeededProjectBatchSchema.parse(parsed);
+        return {
+          provider,
+          ...verifyAndMapSeededProjectBatch(
+            input.stimulus,
+            input.seeds,
+            validated,
+            input.sourceTag,
+          ),
+        };
+      },
+    );
+  }
+
+  /**
+   * Genera un diagrama Mermaid.js válido (UML/GoF/SQL) junto con preguntas de Diseño de Software.
+   */
+  async generateSoftwareDesignQuestions(
+    input: SoftwareDesignInput,
+  ): Promise<GeneratedReadingBatch> {
+    const count = Math.min(Math.max(Math.round(input.questionCount ?? 3), 1), 4);
+    const userPrompt = [
+      `Genera un diagrama Mermaid.js válido y exactamente ${count} preguntas de Diseño de Software en español.`,
+      `Tema: ${input.topicTitle}`,
+      `Fuente: ${input.sourceCitation}`,
+      'Contexto técnico:',
+      '"""',
+      input.contextText,
+      '"""',
+    ].join('\n');
+
+    return this.executeWithProviderFallback(
+      SOFTWARE_DESIGN_SYSTEM_PROMPT,
+      userPrompt,
+      (rawJson, provider) => {
+        const jsonText = extractJsonObject(rawJson);
+        const parsed: unknown = JSON.parse(jsonText);
+        const validated = generatedSoftwareDesignBatchSchema.parse(parsed);
+        const cleanMermaid = validated.mermaidDiagram
+          .replace(/^```(?:mermaid)?\s*/i, '')
+          .replace(/\s*```$/i, '')
+          .trim();
+
+        const stimulusKey = `ds-${input.sourceTag}-${createHash('sha256')
+          .update(`${validated.diagramTitle}|${cleanMermaid.slice(0, 120)}`)
+          .digest('hex')
+          .slice(0, 14)}`;
+
+        const stimulus: ImportStimulusDto = {
+          clientKey: stimulusKey,
+          title: validated.diagramTitle.trim(),
+          contentType: 'diagram',
+          bodyMarkdown: `${validated.contextSummary.trim()}\n\n\`\`\`mermaid\n${cleanMermaid}\n\`\`\``,
+          sourceCitation: input.sourceCitation,
+          sourceUrl: input.sourceUrl,
+          license: input.license,
+        };
+
+        return {
+          provider,
+          stimulus,
+          questions: mapChoiceQuestionsToImport({
+            moduleSlug: 'diseno-de-software',
+            sourceTag: input.sourceTag,
+            stimulusKey,
+            stimulusTitle: stimulus.title,
+            questionType: 'single_choice',
+            allowedLabels: ['A', 'B', 'C', 'D'],
+            questions: validated.questions,
+          }),
+        };
+      },
+    );
+  }
+
+  /** Primera llamada IA de Comunicación Escrita: genera una pregunta detonante de ensayo. */
+  async generateEssayPrompt(topic: EssayPromptTopicInput): Promise<GeneratedReadingBatch> {
+    const userPrompt = [
+      'Genera una situación detonante y una pregunta para un ensayo argumentativo de Comunicación Escrita.',
+      `Tema: ${topic.title}`,
+      `Contexto base: ${topic.context}`,
+      `Fuente: ${topic.sourceCitation}`,
+    ].join('\n');
+
+    return this.executeWithProviderFallback(
+      ESSAY_PROMPT_SYSTEM_PROMPT,
+      userPrompt,
+      (rawJson, provider) => {
+        const jsonText = extractJsonObject(rawJson);
+        const parsed: unknown = JSON.parse(jsonText);
+        const validated = generatedEssayPromptSchema.parse(parsed);
+        const stimulusKey = `ce-stim-${createHash('sha256')
+          .update(`${validated.title}|${validated.promptMarkdown.slice(0, 80)}`)
+          .digest('hex')
+          .slice(0, 14)}`;
+        const fpHash = createHash('sha256')
+          .update(`ce|${validated.title}|${validated.promptMarkdown.trim().toLowerCase()}`)
+          .digest('hex')
+          .slice(0, 22);
+
+        const stimulus: ImportStimulusDto = {
+          clientKey: stimulusKey,
+          title: validated.title.trim(),
+          contentType: 'prompt',
+          bodyMarkdown: validated.contextMarkdown.trim(),
+          sourceCitation: topic.sourceCitation,
+          sourceUrl: topic.sourceUrl,
+          license: topic.license ?? 'CC BY 4.0',
+        };
+
+        return {
+          provider,
+          stimulus,
+          questions: [
+            {
+              competencyName: 'Producción argumentativa',
+              stimulusKey,
+              questionType: 'essay',
+              difficulty: 'medium',
+              promptMarkdown: validated.promptMarkdown.trim(),
+              generalExplanation:
+                'Un ensayo sólido presenta una tesis explícita, al menos dos argumentos desarrollados con ejemplos y una conclusión coherente.',
+              studyTip:
+                validated.studyTip?.trim() ??
+                'Organiza tu texto en tres párrafos claros: introducción, desarrollo y conclusión.',
+              origin: 'public_api',
+              fingerprint: `debate-${fpHash}`,
+              rubricJson: { criteria: validated.rubricCriteria },
+              options: [],
+            },
+          ],
+        };
+      },
+    );
+  }
+
+  /** Segunda llamada IA de Comunicación Escrita: califica el ensayo del estudiante con rúbrica ICFES. */
+  async evaluateEssayWithRubric(
+    essayText: string,
+    promptMarkdown: string,
+  ): Promise<EssayEvaluationDto> {
+    const words = essayText.trim() ? essayText.trim().split(/\s+/).filter(Boolean) : [];
+    const paragraphs = essayText.trim()
+      ? essayText
+          .trim()
+          .split(/\n{2,}|\r\n{2,}/)
+          .map((p) => p.trim())
+          .filter(Boolean)
+      : [];
+
+    const userPrompt = [
+      'Evalúa el siguiente ensayo argumentativo según la rúbrica Saber Pro:',
+      `Consigna: ${promptMarkdown}`,
+      'Ensayo del estudiante:',
+      '"""',
+      essayText.trim(),
+      '"""',
+    ].join('\n');
+
+    return this.executeWithProviderFallback(ESSAY_RUBRIC_SYSTEM_PROMPT, userPrompt, (rawJson) => {
+      const jsonText = extractJsonObject(rawJson);
+      const parsed: unknown = JSON.parse(jsonText);
+      const validated = generatedEssayEvaluationSchema.parse(parsed);
+      return normalizeEssayEvaluation(validated, words.length, paragraphs.length);
+    });
   }
 
   /**
