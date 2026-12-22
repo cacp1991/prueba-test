@@ -2,6 +2,10 @@ import { ConfigService } from '@nestjs/config';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RawPassageInput } from './ai-generator.port.js';
 import { AiGeneratorService } from './ai-generator.service.js';
+import {
+  buildVerifiedSeedsFromSeries,
+  type QuantitativeDatasetInput,
+} from '../quantitative-engine/quantitative-math.engine.js';
 
 const samplePassage: RawPassageInput = {
   title: 'Sobre la lectura crítica',
@@ -117,5 +121,185 @@ describe('AiGeneratorService', () => {
     await expect(service.generateCriticalReadingQuestions(samplePassage, 1)).rejects.toThrow(
       /No AI provider succeeded/,
     );
+  });
+
+  it('generates quantitative questions and verifies arithmetic against TypeScript seeds', async () => {
+    const dataset: QuantitativeDatasetInput = {
+      title: 'Cobertura de internet (prueba)',
+      contextIntro: 'Porcentaje anual de usuarios.',
+      labelColumn: 'Año',
+      valueColumn: 'Cobertura',
+      unit: '%',
+      rows: [
+        { label: '2021', value: 100 },
+        { label: '2022', value: 120 },
+        { label: '2023', value: 150 },
+        { label: '2024', value: 200 },
+      ],
+      sourceCitation: 'Banco Mundial (prueba)',
+      license: 'CC BY 4.0',
+      sourceTag: 'worldbank',
+      valueDecimals: 0,
+    };
+
+    const changeSeed = buildVerifiedSeedsFromSeries(dataset).find(
+      (s) => s.seedId === 'seed-pct-change',
+    )!;
+
+    // LLM devuelve un número incorrecto (70 % en vez de 100 %): TS debe reemplazarlo por la semilla verificada.
+    const hallucinatedPayload = {
+      questions: [
+        {
+          seedId: 'seed-pct-change',
+          competencyName: 'Formulación y ejecución',
+          difficulty: 'medium',
+          promptMarkdown: 'Pregunta de IA con cálculo alucinado entre 2021 y 2024.',
+          options: [
+            { label: 'A', contentMarkdown: '70,0 %', isCorrect: true, explanation: 'Error de IA.' },
+            { label: 'B', contentMarkdown: '50,0 %', isCorrect: false, explanation: 'Distractor.' },
+            { label: 'C', contentMarkdown: '120,0 %', isCorrect: false, explanation: 'Distractor.' },
+            { label: 'D', contentMarkdown: '200,0 %', isCorrect: false, explanation: 'Distractor.' },
+          ],
+          generalExplanation: 'Explicación larga de prueba con un cálculo que no coincide.',
+        },
+      ],
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: JSON.stringify(hallucinatedPayload) }] } }],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const service = new AiGeneratorService(createConfig({ GEMINI_API_KEY: 'gem-key' }));
+    const result = await service.generateQuantitativeQuestions(dataset, [changeSeed], 1);
+
+    expect(result.provider).toBe('gemini');
+    expect(result.aiAcceptedCount).toBe(0);
+    expect(result.tsFallbackCount).toBe(1);
+    expect(result.questions[0]?.options.find((o) => o.isCorrect)?.contentMarkdown).toBe(
+      changeSeed.expectedAnswerDisplay,
+    );
+  });
+
+  it('includes a truncated error body snippet when Gemini and Groq return HTTP errors', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: 'Model not found in v1beta' } }), {
+          status: 404,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: 'model_not_found' } }), {
+          status: 404,
+        }),
+      );
+
+    const service = new AiGeneratorService(
+      createConfig({ GEMINI_API_KEY: 'gem-key', GROQ_API_KEY: 'groq-key' }),
+    );
+    await expect(service.generateCriticalReadingQuestions(samplePassage, 1)).rejects.toThrow(
+      /Model not found in v1beta.*model_not_found/,
+    );
+  });
+
+  it('respects custom AI_PROVIDER_ORDER and falls back to OpenRouter', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('groq unavailable', { status: 503 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { content: JSON.stringify(validPayload) } }],
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const service = new AiGeneratorService(
+      createConfig({
+        AI_PROVIDER_ORDER: 'groq,openrouter,gemini',
+        GEMINI_API_KEY: 'gem-key',
+        GROQ_API_KEY: 'groq-key',
+        OPENROUTER_API_KEY: 'or-key',
+      }),
+    );
+
+    expect(service.isConfigured()).toBe(true);
+    const result = await service.generateCriticalReadingQuestions(samplePassage, 1);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const firstUrl = typeof fetchMock.mock.calls[0]?.[0] === 'string' ? fetchMock.mock.calls[0][0] : '';
+    const secondUrl = typeof fetchMock.mock.calls[1]?.[0] === 'string' ? fetchMock.mock.calls[1][0] : '';
+    expect(firstUrl).toContain('api.groq.com');
+    expect(secondUrl).toContain('openrouter.ai');
+    expect(result.provider).toBe('openrouter');
+  });
+
+  it('falls back across comma-separated GEMINI_MODEL entries when earlier models fail', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('quota exceeded', { status: 429 }))
+      .mockResolvedValueOnce(new Response('model overloaded', { status: 503 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: JSON.stringify(validPayload) }] } }],
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const service = new AiGeneratorService(
+      createConfig({
+        GEMINI_API_KEY: 'gem-key',
+        GEMINI_MODEL: 'gemini-3.5-flash-lite,gemini-3.6-flash,gemini-3.8-flash',
+      }),
+    );
+
+    const result = await service.generateCriticalReadingQuestions(samplePassage, 1);
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const urls = fetchMock.mock.calls.map((call) => (typeof call[0] === 'string' ? call[0] : ''));
+    expect(urls[0]).toContain('gemini-3.5-flash-lite');
+    expect(urls[1]).toContain('gemini-3.6-flash');
+    expect(urls[2]).toContain('gemini-3.8-flash');
+    expect(result.provider).toBe('gemini');
+    expect(result.questions).toHaveLength(1);
+  });
+
+  it('falls back across comma-separated GROQ_MODEL entries when the first model fails', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('rate limited', { status: 429 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { content: JSON.stringify(validPayload) } }],
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const service = new AiGeneratorService(
+      createConfig({
+        AI_PROVIDER_ORDER: 'groq,openrouter,gemini',
+        GROQ_API_KEY: 'groq-key',
+        GROQ_MODEL: 'openai/gpt-oss-120b,qwen/qwen3.8-27b',
+      }),
+    );
+
+    const result = await service.generateCriticalReadingQuestions(samplePassage, 1);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const firstBody = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string) as { model?: string };
+    const secondBody = JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string) as { model?: string };
+    expect(firstBody.model).toBe('openai/gpt-oss-120b');
+    expect(secondBody.model).toBe('qwen/qwen3.8-27b');
+    expect(result.provider).toBe('groq');
+    expect(result.questions).toHaveLength(1);
   });
 });

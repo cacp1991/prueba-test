@@ -1,7 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { SaberIconComponent } from '../../../../shared/ui/saber-icon.component';
+import { StimulusChartComponent } from '../../../../shared/ui/stimulus-chart.component';
 import {
+  cleanDisplayText,
   computeStimulusRangeLabel,
   parseStimulusBlocks,
 } from '../../../../shared/utils/stimulus-blocks.util';
@@ -10,7 +12,7 @@ import type { ExamReview } from '../../domain/models/exam-attempt.model';
 @Component({
   selector: 'app-exam-review',
   standalone: true,
-  imports: [RouterLink, SaberIconComponent],
+  imports: [RouterLink, SaberIconComponent, StimulusChartComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let r = review();
@@ -96,7 +98,7 @@ import type { ExamReview } from '../../domain/models/exam-attempt.model';
             </div>
 
             @if (q.stimulus; as st) {
-              <h2 class="reading-title">{{ st.title }}</h2>
+              <h2 class="reading-title">{{ cleanText(st.title) }}</h2>
               <div class="reading-body">
                 @for (block of stimulusBlocks(); track $index) {
                   @if (block.type === 'text') {
@@ -122,6 +124,11 @@ import type { ExamReview } from '../../domain/models/exam-attempt.model';
                         </tbody>
                       </table>
                     </div>
+                    <app-stimulus-chart
+                      [headers]="block.headers"
+                      [rows]="block.rows"
+                      [title]="cleanText(st.title)"
+                    />
                   }
                 }
               </div>
@@ -152,7 +159,7 @@ import type { ExamReview } from '../../domain/models/exam-attempt.model';
               N.º {{ q.itemOrder }} en el cuadernillo · {{ q.competencyName }}
             </div>
 
-            <h2 class="q-stem">{{ q.promptMarkdown }}</h2>
+            <h2 class="q-stem">{{ cleanText(q.promptMarkdown) }}</h2>
 
             @if (q.questionType === 'essay') {
               <div class="essay-review-box">
@@ -190,7 +197,7 @@ import type { ExamReview } from '../../domain/models/exam-attempt.model';
                     [class.selected]="opt.id === q.selectedOptionId"
                   >
                     <span class="opt-letter">{{ opt.label }}</span>
-                    <span class="opt-text">{{ opt.contentMarkdown }}</span>
+                    <span class="opt-text">{{ cleanText(opt.contentMarkdown) }}</span>
                     @if (opt.id === q.selectedOptionId) {
                       <span class="opt-check" aria-label="Tu respuesta">
                         <app-saber-icon name="check" [size]="16" [strokeWidth]="2.4" />
@@ -219,10 +226,10 @@ import type { ExamReview } from '../../domain/models/exam-attempt.model';
                   <p>{{ cOpt.explanation }}</p>
                 }
 
-                <p>{{ q.generalExplanation }}</p>
+                <p>{{ cleanText(q.generalExplanation) }}</p>
 
                 @if (q.studyTip) {
-                  <p class="tip-line">Consejo: {{ q.studyTip }}</p>
+                  <p class="tip-line">Consejo: {{ cleanText(q.studyTip) }}</p>
                 }
 
                 <span class="feedback-source">
@@ -788,6 +795,8 @@ export class ExamReviewComponent {
         : q.selectedOptionId !== null,
     ).length;
   });
+
+  protected readonly cleanText = cleanDisplayText;
 
   protected readonly stimulusBlocks = computed(() => {
     const body = this.currentQuestion()?.stimulus?.bodyMarkdown ?? '';

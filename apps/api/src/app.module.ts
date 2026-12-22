@@ -16,6 +16,7 @@ import { SupabaseModule } from './shared/infrastructure/supabase/supabase.module
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+      envFilePath: ['.env', 'apps/api/.env'],
       validate: validateEnv,
     }),
     ThrottlerModule.forRoot([

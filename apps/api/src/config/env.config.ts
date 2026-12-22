@@ -22,18 +22,45 @@ const envSchema = z.object({
   SUPABASE_ANON_KEY: optionalString,
   SUPABASE_SERVICE_ROLE_KEY: optionalString,
   GEMINI_API_KEY: optionalString,
-  GEMINI_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).default('gemini-2.0-flash')),
+  GEMINI_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).default('gemini-3.5-flash-lite')),
   GROQ_API_KEY: optionalString,
-  GROQ_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).default('llama-3.3-70b-versatile')),
+  GROQ_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).default('openai/gpt-oss-120b')),
+  OPENROUTER_API_KEY: optionalString,
+  OPENROUTER_MODEL: z.preprocess(
+    emptyToUndefined,
+    z.string().min(1).default('openrouter/free'),
+  ),
+  // Prioridad de proveedores IA separados por coma (ej. "groq,openrouter,gemini")
+  AI_PROVIDER_ORDER: z.preprocess(
+    emptyToUndefined,
+    z.string().min(1).default('gemini,groq,openrouter'),
+  ),
   OPENALEX_API_KEY: optionalString,
   OPENALEX_EMAIL: optionalEmail,
   GUTENDEX_BASE_URL: z.preprocess(
     emptyToUndefined,
     z.string().url().default('https://gutendex.com'),
   ),
+  // Capa 1 — Fuentes abiertas para Razonamiento Cuantitativo
+  WORLDBANK_BASE_URL: z.preprocess(
+    emptyToUndefined,
+    z.string().url().default('https://api.worldbank.org/v2'),
+  ),
+  DATOS_GOV_BASE_URL: z.preprocess(
+    emptyToUndefined,
+    z.string().url().default('https://www.datos.gov.co/resource'),
+  ),
+  DATOS_GOV_APP_TOKEN: optionalString,
+  OPENMETEO_BASE_URL: z.preprocess(
+    emptyToUndefined,
+    z.string().url().default('https://api.open-meteo.com/v1'),
+  ),
   LECTURA_CRITICA_MIN_BANK_SIZE: z.coerce.number().int().positive().default(20),
   LECTURA_CRITICA_AUTO_GENERATE: booleanString.default(true),
   LECTURA_CRITICA_MIN_UNSEEN: z.coerce.number().int().positive().default(10),
+  RAZONAMIENTO_CUANTITATIVO_MIN_BANK_SIZE: z.coerce.number().int().positive().default(20),
+  RAZONAMIENTO_CUANTITATIVO_AUTO_GENERATE: booleanString.default(true),
+  RAZONAMIENTO_CUANTITATIVO_MIN_UNSEEN: z.coerce.number().int().positive().default(10),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

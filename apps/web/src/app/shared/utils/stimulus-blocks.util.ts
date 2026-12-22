@@ -59,6 +59,19 @@ export function parseStimulusBlocks(raw: string): StimulusBlock[] {
   return blocks;
 }
 
+/**
+ * Elimina marcadores Markdown literales (`**...**`, `__...__`) y sufijos internos
+ * como `(Serie #393)` para mostrar enunciados y títulos limpios en la interfaz.
+ */
+export function cleanDisplayText(raw: string): string {
+  return raw
+    .replace(/\s*\(Serie\s*#\d+\)/gi, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
+
 export function computeStimulusRangeLabel(
   questions: Array<{ itemOrder: number; stimulus: { id: string } | null }>,
   currentStimulusId: string | null,

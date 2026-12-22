@@ -15,10 +15,23 @@ export class SupabaseHealthCheckAdapter implements HealthCheckPort {
     }
 
     try {
-      const { error } = await this.supabaseService.getClient().auth.getSession();
+      const client = this.resolveClient();
+      const { error } = await client
+        .from('exam_modules')
+        .select('id', { head: true, count: 'exact' })
+        .limit(1)
+        .abortSignal(AbortSignal.timeout(3_000));
       return error ? 'disconnected' : 'connected';
     } catch {
       return 'disconnected';
+    }
+  }
+
+  private resolveClient() {
+    try {
+      return this.supabaseService.getAdminClient();
+    } catch {
+      return this.supabaseService.getClient();
     }
   }
 }

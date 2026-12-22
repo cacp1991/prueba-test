@@ -29,6 +29,7 @@ import {
   type EssayEvaluatorPort,
 } from '../../../../integrations/essay-evaluator/essay-evaluator.port.js';
 import { ParametricQuestionGenerator } from '../../../../integrations/parametric-generator/parametric-question.generator.js';
+import { sanitizeDisplayText } from '../../../../integrations/quantitative-engine/quantitative-math.engine.js';
 import {
   DomainError,
   NotFoundDomainError,
@@ -168,11 +169,16 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
 
     const mod = modData as ModuleRow;
 
-    // Generate 2 fresh zero-token parametric items for supported quantitative/project/science modules
+    // Generate fresh zero-token parametric items (6 varied engineering items for RC, 2 for other modules)
     if (this.parametricGenerator.supports(mod.slug)) {
-      const freshItems = this.parametricGenerator.generateForModule(mod.slug, 2);
+      const freshCount = mod.slug === 'razonamiento-cuantitativo' ? 6 : 2;
+      const freshBatch = this.parametricGenerator.generateBatchForModule(mod.slug, freshCount);
       await this.ingestionRepo.importPayload(
-        { moduleSlug: mod.slug, questions: freshItems },
+        {
+          moduleSlug: mod.slug,
+          stimuli: freshBatch.stimuli,
+          questions: freshBatch.questions,
+        },
         'parametric',
         userId,
       );
@@ -189,7 +195,9 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
     if (qErr) throw new Error(qErr.message);
 
     let candidateRows = (qData ?? []) as QuestionRow[];
-    if (candidateRows.length === 0 && mod.slug !== 'lectura-critica') {
+    const autoReplenishSupported =
+      mod.slug === 'lectura-critica' || mod.slug === 'razonamiento-cuantitativo';
+    if (candidateRows.length === 0 && !autoReplenishSupported) {
       throw new DomainError(
         `No hay preguntas activas disponibles para el módulo "${mod.name}".`,
         'EMPTY_QUESTION_BANK',
@@ -203,7 +211,7 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
       .eq('user_id', userId)
       .eq('module_id', mod.id)
       .order('created_at', { ascending: false })
-      .limit(3);
+      .limit(10);
 
     const recentlySeenIds = new Set<string>();
     const recentAttemptIds = ((recentAttemptsRes.data ?? []) as Array<{ id: string }>).map(
@@ -261,6 +269,84 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
       }
     }
 
+    // Auto-replenish Razonamiento Cuantitativo via live open data (Open-Meteo / Banco Mundial / datos.gov.co)
+    // with TypeScript arithmetic validation and fresh engineering parametric items.
+    const rcAutoGenerate =
+      this.configService.get<boolean>('RAZONAMIENTO_CUANTITATIVO_AUTO_GENERATE') ?? true;
+    const rcMinBankSize =
+      this.configService.get<number>('RAZONAMIENTO_CUANTITATIVO_MIN_BANK_SIZE') ?? 20;
+    const rcMinUnseen =
+      this.configService.get<number>('RAZONAMIENTO_CUANTITATIVO_MIN_UNSEEN') ?? 10;
+    let rcUnseenCount = candidateRows.filter((q) => !recentlySeenIds.has(q.id)).length;
+    const rcTargetNeeded = Math.max(requestedCount ?? mod.default_question_count, rcMinUnseen);
+
+    if (
+      mod.slug === 'razonamiento-cuantitativo' &&
+      rcAutoGenerate &&
+      (candidateRows.length < rcMinBankSize || rcUnseenCount < rcTargetNeeded)
+    ) {
+      const rcSources: Array<'openmeteo' | 'worldbank' | 'datosgov'> = [
+        'openmeteo',
+        'worldbank',
+        'datosgov',
+      ];
+      rcSources.sort(() => Math.random() - 0.5);
+      let syncedSources = 0;
+
+      for (const source of rcSources) {
+        if (syncedSources >= 2) break;
+        try {
+          const result = await this.ingestionRepo.syncPublicSource(
+            source,
+            'razonamiento-cuantitativo',
+            1,
+            userId,
+          );
+          if (result.itemsCreated > 0) {
+            syncedSources += 1;
+            const { data: refreshed } = await admin
+              .from('questions')
+              .select('id, module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip')
+              .eq('is_active', true)
+              .eq('module_id', mod.id);
+            candidateRows = (refreshed ?? []) as QuestionRow[];
+            rcUnseenCount = candidateRows.filter((q) => !recentlySeenIds.has(q.id)).length;
+          }
+        } catch (err) {
+          this.logger.warn(
+            `Auto-replenish via ${source} failed for razonamiento-cuantitativo: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
+
+      // Completa con tablas y ejercicios de ingeniería TS si aún faltan preguntas nuevas o para llegar a 20.
+      const bankDeficit = Math.max(0, rcMinBankSize - candidateRows.length);
+      const unseenDeficit = Math.max(0, rcTargetNeeded - rcUnseenCount);
+      const toGenerate = Math.min(Math.max(bankDeficit, unseenDeficit), 10);
+
+      if (toGenerate > 0) {
+        const fallbackBatch = this.parametricGenerator.generateBatchForModule(
+          'razonamiento-cuantitativo',
+          toGenerate,
+        );
+        await this.ingestionRepo.importPayload(
+          {
+            moduleSlug: 'razonamiento-cuantitativo',
+            stimuli: fallbackBatch.stimuli,
+            questions: fallbackBatch.questions,
+          },
+          'parametric',
+          userId,
+        );
+        const { data: refreshed } = await admin
+          .from('questions')
+          .select('id, module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip')
+          .eq('is_active', true)
+          .eq('module_id', mod.id);
+        candidateRows = (refreshed ?? []) as QuestionRow[];
+      }
+    }
+
     if (candidateRows.length === 0) {
       throw new DomainError(
         `No hay preguntas activas disponibles para el módulo "${mod.name}".`,
@@ -286,7 +372,9 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
     const defaultModuleCount =
       mod.slug === 'lectura-critica'
         ? Math.max(mod.default_question_count, minBankSize)
-        : mod.default_question_count;
+        : mod.slug === 'razonamiento-cuantitativo'
+          ? Math.max(mod.default_question_count, rcMinBankSize)
+          : mod.default_question_count;
 
     const targetCount = Math.min(
       requestedCount ?? defaultModuleCount,
@@ -595,7 +683,7 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
     if (!row) return null;
     return {
       id: row.id,
-      title: row.title,
+      title: sanitizeDisplayText(row.title),
       contentType: row.content_type,
       bodyMarkdown: row.body_markdown,
       sourceCitation: row.source_citation,
@@ -631,7 +719,7 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
         .map((o, idx) => ({
           id: o.id,
           label: OPTION_LABELS[idx] ?? o.label,
-          contentMarkdown: o.content_markdown,
+          contentMarkdown: sanitizeDisplayText(o.content_markdown),
         }));
 
       return {
@@ -641,7 +729,7 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
         questionType: q.question_type,
         difficulty: q.difficulty,
         competencyName: comp?.name ?? 'General',
-        promptMarkdown: q.prompt_markdown,
+        promptMarkdown: sanitizeDisplayText(q.prompt_markdown),
         stimulus: q.stimulus_id ? this.mapStimulus(ctx.stimuli.get(q.stimulus_id)) : null,
         options,
         selectedOptionId: item.selected_option_id,
@@ -710,9 +798,9 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
           return {
             id: o.id,
             label: OPTION_LABELS[idx] ?? o.label,
-            contentMarkdown: o.content_markdown,
+            contentMarkdown: sanitizeDisplayText(o.content_markdown),
             isCorrect: o.is_correct,
-            explanation: o.explanation,
+            explanation: sanitizeDisplayText(o.explanation),
           };
         });
 
@@ -729,9 +817,9 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
         difficulty: q.difficulty,
         competencyName: compName,
         affirmation: comp?.affirmation ?? '',
-        promptMarkdown: q.prompt_markdown,
-        generalExplanation: q.general_explanation,
-        studyTip: q.study_tip,
+        promptMarkdown: sanitizeDisplayText(q.prompt_markdown),
+        generalExplanation: sanitizeDisplayText(q.general_explanation),
+        studyTip: q.study_tip ? sanitizeDisplayText(q.study_tip) : q.study_tip,
         stimulus: q.stimulus_id ? this.mapStimulus(ctx.stimuli.get(q.stimulus_id)) : null,
         options,
         selectedOptionId: item.selected_option_id,
