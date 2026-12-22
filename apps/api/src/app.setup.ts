@@ -11,6 +11,15 @@ export function configureApp(app: INestApplication): void {
   const webOrigin = configService.get('WEB_ORIGIN', { infer: true });
   const nodeEnv = configService.get('NODE_ENV', { infer: true });
 
+  const httpAdapter = app.getHttpAdapter();
+  const instance = httpAdapter.getInstance() as { set?: (key: string, val: unknown) => void };
+  instance.set?.('trust proxy', 1);
+
+  const allowedOrigins = webOrigin
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
   app.use(helmet());
   app.setGlobalPrefix('api');
   app.enableVersioning({
@@ -18,7 +27,12 @@ export function configureApp(app: INestApplication): void {
     defaultVersion: '1',
   });
   app.enableCors({
-    origin: webOrigin,
+    origin:
+      allowedOrigins.length === 0
+        ? true
+        : allowedOrigins.length === 1
+          ? allowedOrigins[0]
+          : allowedOrigins,
     credentials: true,
   });
 

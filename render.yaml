@@ -1,0 +1,48 @@
+services:
+  - type: web
+    name: saber-pro-api
+    runtime: node
+    plan: free
+    autoDeploy: true
+    buildCommand: npm ci && npm run build:shared && npm run build:api
+    startCommand: npm run start:prod --workspace=apps/api
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.14.0
+      - key: NODE_ENV
+        value: production
+      - key: WEB_ORIGIN
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite,gemini-3.6-flash,gemini-3.8-flash
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b,qwen/qwen3.8-27b
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: OPENROUTER_MODEL
+        value: openrouter/free
+      - key: AI_PROVIDER_ORDER
+        value: groq,openrouter,gemini
+      - key: OPENALEX_API_KEY
+        sync: false
+      - key: OPENALEX_EMAIL
+        sync: false
+      - key: GUTENDEX_BASE_URL
+        value: https://gutendex.com
+      - key: AUTO_GENERATE_DEFAULT
+        value: "true"
+      - key: MODULE_MIN_BANK_SIZE
+        value: "20"
+      - key: MODULE_MIN_UNSEEN
+        value: "10"
