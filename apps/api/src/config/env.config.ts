@@ -31,9 +31,22 @@ const envSchema = z.object({
     emptyToUndefined,
     z.string().url().default('https://gutendex.com'),
   ),
+  // Capa 1 — Fuentes abiertas para Razonamiento Cuantitativo
+  WORLDBANK_BASE_URL: z.preprocess(
+    emptyToUndefined,
+    z.string().url().default('https://api.worldbank.org/v2'),
+  ),
+  DATOS_GOV_BASE_URL: z.preprocess(
+    emptyToUndefined,
+    z.string().url().default('https://www.datos.gov.co/resource'),
+  ),
+  DATOS_GOV_APP_TOKEN: optionalString,
   LECTURA_CRITICA_MIN_BANK_SIZE: z.coerce.number().int().positive().default(20),
   LECTURA_CRITICA_AUTO_GENERATE: booleanString.default(true),
   LECTURA_CRITICA_MIN_UNSEEN: z.coerce.number().int().positive().default(10),
+  RAZONAMIENTO_CUANTITATIVO_MIN_BANK_SIZE: z.coerce.number().int().positive().default(20),
+  RAZONAMIENTO_CUANTITATIVO_AUTO_GENERATE: booleanString.default(true),
+  RAZONAMIENTO_CUANTITATIVO_MIN_UNSEEN: z.coerce.number().int().positive().default(10),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

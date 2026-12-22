@@ -10,6 +10,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { SaberIconComponent } from '../../../../shared/ui/saber-icon.component';
+import { StimulusChartComponent } from '../../../../shared/ui/stimulus-chart.component';
 import {
   computeStimulusRangeLabel,
   parseStimulusBlocks,
@@ -32,7 +33,7 @@ import { ExamReviewComponent } from '../components/exam-review.component';
 @Component({
   selector: 'app-exam-runner-page',
   standalone: true,
-  imports: [FormsModule, RouterLink, ExamReviewComponent, SaberIconComponent],
+  imports: [FormsModule, RouterLink, ExamReviewComponent, SaberIconComponent, StimulusChartComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (loading()) {
@@ -116,6 +117,11 @@ import { ExamReviewComponent } from '../components/exam-review.component';
                           </tbody>
                         </table>
                       </div>
+                      <app-stimulus-chart
+                        [headers]="block.headers"
+                        [rows]="block.rows"
+                        [title]="st.title"
+                      />
                     }
                   }
                 </div>

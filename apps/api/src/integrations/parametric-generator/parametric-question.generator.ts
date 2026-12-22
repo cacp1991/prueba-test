@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import type { ImportQuestionDto } from '@app/shared';
+import type { ImportQuestionDto, ImportStimulusDto } from '@app/shared';
+import {
+  buildDeterministicBatchFromDataset,
+  generateParametricTableDataset,
+} from '../quantitative-engine/quantitative-math.engine.js';
 
 function randomInt(min: number, max: number): number {
   return Math.floor(Math.random() * (max - min + 1)) + min;
@@ -33,8 +37,13 @@ export class ParametricQuestionGenerator {
     const results: ImportQuestionDto[] = [];
     for (let i = 0; i < count; i++) {
       if (moduleSlug === 'razonamiento-cuantitativo') {
+        const slot = i % 3;
         results.push(
-          i % 2 === 0 ? this.buildPercentageChangeQuestion() : this.buildWeightedAverageQuestion(),
+          slot === 0
+            ? this.buildPercentageChangeQuestion()
+            : slot === 1
+              ? this.buildWeightedAverageQuestion()
+              : this.buildProbabilityIndependenceQuestion(),
         );
       } else if (moduleSlug === 'formulacion-proyectos') {
         results.push(
@@ -47,6 +56,89 @@ export class ParametricQuestionGenerator {
       }
     }
     return results;
+  }
+
+  /**
+   * Genera un lote completo con estímulos tabulares verificados en TypeScript (para
+   * Razonamiento Cuantitativo) y preguntas sueltas paramétricas sin gastar tokens de IA.
+   */
+  generateBatchForModule(
+    moduleSlug: string,
+    count: number = 3,
+  ): { stimuli: ImportStimulusDto[]; questions: ImportQuestionDto[] } {
+    if (moduleSlug !== 'razonamiento-cuantitativo') {
+      return {
+        stimuli: [],
+        questions: this.generateForModule(moduleSlug, count),
+      };
+    }
+
+    const stimuli: ImportStimulusDto[] = [];
+    const questions: ImportQuestionDto[] = [];
+    const safeCount = Math.max(0, Math.round(count));
+
+    // Combina tablas verificadas (hasta 3 preguntas por tabla) cuando se solicitan >= 2 ítems.
+    while (questions.length < safeCount) {
+      const remaining = safeCount - questions.length;
+      if (remaining >= 2) {
+        const dataset = generateParametricTableDataset();
+        const batch = buildDeterministicBatchFromDataset(dataset, Math.min(3, remaining));
+        if (batch.questions.length > 0) {
+          stimuli.push(batch.stimulus);
+          questions.push(...batch.questions);
+          continue;
+        }
+      }
+      questions.push(...this.generateForModule(moduleSlug, remaining));
+    }
+
+    return { stimuli, questions: questions.slice(0, safeCount) };
+  }
+
+  private buildProbabilityIndependenceQuestion(): ImportQuestionDto {
+    const scenarios = [
+      { label: 'un dado equilibrado', unitProb: '1/6', wrongJoint: '1/216' },
+      { label: 'una moneda justa (cara)', unitProb: '1/2', wrongJoint: '1/8' },
+    ];
+    const scenario = scenarios[randomInt(0, scenarios.length - 1)]!;
+    const streak = randomInt(2, 4);
+
+    return {
+      competencyName: 'Argumentación cuantitativa',
+      questionType: 'single_choice',
+      difficulty: 'high',
+      origin: 'parametric',
+      fingerprint: makeFingerprint('rc-prob', `${streak}-${scenario.unitProb}`),
+      promptMarkdown: `Al realizar **${streak} lanzamientos** independientes de ${scenario.label}, se obtuvo el mismo resultado en todos ellos. ¿Cuál es la probabilidad de repetir ese resultado en el **siguiente lanzamiento**?`,
+      generalExplanation: `En ensayos independientes el resultado pasado no altera la probabilidad del siguiente evento: sigue siendo exactamente ${scenario.unitProb}.`,
+      studyTip: 'Evita la falacia del apostador: los eventos aleatorios independientes no tienen memoria.',
+      options: [
+        {
+          label: 'A',
+          contentMarkdown: `${scenario.unitProb}, porque cada lanzamiento es un evento independiente.`,
+          isCorrect: true,
+          explanation: `Correcta: la probabilidad teórica permanece constante en ${scenario.unitProb}.`,
+        },
+        {
+          label: 'B',
+          contentMarkdown: `${scenario.wrongJoint}, porque debe multiplicarse por los lanzamientos anteriores.`,
+          isCorrect: false,
+          explanation: 'Confunde la probabilidad conjunta de toda la secuencia con la del siguiente ensayo.',
+        },
+        {
+          label: 'C',
+          contentMarkdown: `Menor que ${scenario.unitProb}, porque ya apareció demasiadas veces seguidas.`,
+          isCorrect: false,
+          explanation: 'Incurre en la falacia del apostador al suponer compensación en el corto plazo.',
+        },
+        {
+          label: 'D',
+          contentMarkdown: `Mayor que ${scenario.unitProb}, porque mantiene una racha favorable.`,
+          isCorrect: false,
+          explanation: 'La frecuencia observada previamente no modifica un instrumento equilibrado.',
+        },
+      ],
+    };
   }
 
   private buildPercentageChangeQuestion(): ImportQuestionDto {

@@ -20,6 +20,8 @@ const VALID_SOURCES: PublicSourceName[] = [
   'datamuse',
   'openalex',
   'gutendex',
+  'worldbank',
+  'datosgov',
 ];
 
 @ApiTags('Content Ingestion (Admin)')

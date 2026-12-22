@@ -31,4 +31,17 @@ describe('ParametricQuestionGenerator', () => {
       }
     }
   });
+
+  it('generates quantitative batches containing verified table stimuli and linked questions', () => {
+    const batch = generator.generateBatchForModule('razonamiento-cuantitativo', 4);
+    expect(batch.stimuli.length).toBeGreaterThanOrEqual(1);
+    expect(batch.stimuli[0]?.contentType).toBe('table');
+    expect(batch.questions).toHaveLength(4);
+
+    const fingerprints = new Set(batch.questions.map((q) => q.fingerprint));
+    expect(fingerprints.size).toBe(4);
+    for (const q of batch.questions) {
+      expect(q.options.filter((o) => o.isCorrect)).toHaveLength(1);
+    }
+  });
 });

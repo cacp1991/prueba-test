@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { SaberIconComponent } from '../../../../shared/ui/saber-icon.component';
+import { StimulusChartComponent } from '../../../../shared/ui/stimulus-chart.component';
 import {
   computeStimulusRangeLabel,
   parseStimulusBlocks,
@@ -10,7 +11,7 @@ import type { ExamReview } from '../../domain/models/exam-attempt.model';
 @Component({
   selector: 'app-exam-review',
   standalone: true,
-  imports: [RouterLink, SaberIconComponent],
+  imports: [RouterLink, SaberIconComponent, StimulusChartComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let r = review();
@@ -122,6 +123,11 @@ import type { ExamReview } from '../../domain/models/exam-attempt.model';
                         </tbody>
                       </table>
                     </div>
+                    <app-stimulus-chart
+                      [headers]="block.headers"
+                      [rows]="block.rows"
+                      [title]="st.title"
+                    />
                   }
                 }
               </div>

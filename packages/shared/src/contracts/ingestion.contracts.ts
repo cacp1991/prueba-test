@@ -6,7 +6,9 @@ export type PublicSourceName =
   | 'wikipedia'
   | 'datamuse'
   | 'openalex'
-  | 'gutendex';
+  | 'gutendex'
+  | 'worldbank'
+  | 'datosgov';
 
 export interface ImportQuestionOptionDto {
   label: string;

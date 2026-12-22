@@ -2,6 +2,10 @@ import { ConfigService } from '@nestjs/config';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RawPassageInput } from './ai-generator.port.js';
 import { AiGeneratorService } from './ai-generator.service.js';
+import {
+  buildVerifiedSeedsFromSeries,
+  type QuantitativeDatasetInput,
+} from '../quantitative-engine/quantitative-math.engine.js';
 
 const samplePassage: RawPassageInput = {
   title: 'Sobre la lectura crítica',
@@ -116,6 +120,89 @@ describe('AiGeneratorService', () => {
     const service = new AiGeneratorService(createConfig({ GEMINI_API_KEY: 'gem-key' }));
     await expect(service.generateCriticalReadingQuestions(samplePassage, 1)).rejects.toThrow(
       /No AI provider succeeded/,
+    );
+  });
+
+  it('generates quantitative questions and verifies arithmetic against TypeScript seeds', async () => {
+    const dataset: QuantitativeDatasetInput = {
+      title: 'Cobertura de internet (prueba)',
+      contextIntro: 'Porcentaje anual de usuarios.',
+      labelColumn: 'Año',
+      valueColumn: 'Cobertura',
+      unit: '%',
+      rows: [
+        { label: '2021', value: 100 },
+        { label: '2022', value: 120 },
+        { label: '2023', value: 150 },
+        { label: '2024', value: 200 },
+      ],
+      sourceCitation: 'Banco Mundial (prueba)',
+      license: 'CC BY 4.0',
+      sourceTag: 'worldbank',
+      valueDecimals: 0,
+    };
+
+    const changeSeed = buildVerifiedSeedsFromSeries(dataset).find(
+      (s) => s.seedId === 'seed-pct-change',
+    )!;
+
+    // LLM devuelve un número incorrecto (70 % en vez de 100 %): TS debe reemplazarlo por la semilla verificada.
+    const hallucinatedPayload = {
+      questions: [
+        {
+          seedId: 'seed-pct-change',
+          competencyName: 'Formulación y ejecución',
+          difficulty: 'medium',
+          promptMarkdown: 'Pregunta de IA con cálculo alucinado entre 2021 y 2024.',
+          options: [
+            { label: 'A', contentMarkdown: '70,0 %', isCorrect: true, explanation: 'Error de IA.' },
+            { label: 'B', contentMarkdown: '50,0 %', isCorrect: false, explanation: 'Distractor.' },
+            { label: 'C', contentMarkdown: '120,0 %', isCorrect: false, explanation: 'Distractor.' },
+            { label: 'D', contentMarkdown: '200,0 %', isCorrect: false, explanation: 'Distractor.' },
+          ],
+          generalExplanation: 'Explicación larga de prueba con un cálculo que no coincide.',
+        },
+      ],
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: JSON.stringify(hallucinatedPayload) }] } }],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const service = new AiGeneratorService(createConfig({ GEMINI_API_KEY: 'gem-key' }));
+    const result = await service.generateQuantitativeQuestions(dataset, [changeSeed], 1);
+
+    expect(result.provider).toBe('gemini');
+    expect(result.aiAcceptedCount).toBe(0);
+    expect(result.tsFallbackCount).toBe(1);
+    expect(result.questions[0]?.options.find((o) => o.isCorrect)?.contentMarkdown).toBe(
+      changeSeed.expectedAnswerDisplay,
+    );
+  });
+
+  it('includes a truncated error body snippet when Gemini and Groq return HTTP errors', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: 'Model not found in v1beta' } }), {
+          status: 404,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: 'model_not_found' } }), {
+          status: 404,
+        }),
+      );
+
+    const service = new AiGeneratorService(
+      createConfig({ GEMINI_API_KEY: 'gem-key', GROQ_API_KEY: 'groq-key' }),
+    );
+    await expect(service.generateCriticalReadingQuestions(samplePassage, 1)).rejects.toThrow(
+      /Model not found in v1beta.*model_not_found/,
     );
   });
 });

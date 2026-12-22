@@ -168,11 +168,15 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
 
     const mod = modData as ModuleRow;
 
-    // Generate 2 fresh zero-token parametric items for supported quantitative/project/science modules
+    // Generate 2 fresh zero-token parametric items (with verified table stimuli for RC)
     if (this.parametricGenerator.supports(mod.slug)) {
-      const freshItems = this.parametricGenerator.generateForModule(mod.slug, 2);
+      const freshBatch = this.parametricGenerator.generateBatchForModule(mod.slug, 2);
       await this.ingestionRepo.importPayload(
-        { moduleSlug: mod.slug, questions: freshItems },
+        {
+          moduleSlug: mod.slug,
+          stimuli: freshBatch.stimuli,
+          questions: freshBatch.questions,
+        },
         'parametric',
         userId,
       );
@@ -189,7 +193,9 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
     if (qErr) throw new Error(qErr.message);
 
     let candidateRows = (qData ?? []) as QuestionRow[];
-    if (candidateRows.length === 0 && mod.slug !== 'lectura-critica') {
+    const autoReplenishSupported =
+      mod.slug === 'lectura-critica' || mod.slug === 'razonamiento-cuantitativo';
+    if (candidateRows.length === 0 && !autoReplenishSupported) {
       throw new DomainError(
         `No hay preguntas activas disponibles para el módulo "${mod.name}".`,
         'EMPTY_QUESTION_BANK',
@@ -261,6 +267,73 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
       }
     }
 
+    // Auto-replenish Razonamiento Cuantitativo via Layer 1 (Banco Mundial / datos.gov.co)
+    // with TypeScript arithmetic validation and parametric table fallback up to min bank size.
+    const rcAutoGenerate =
+      this.configService.get<boolean>('RAZONAMIENTO_CUANTITATIVO_AUTO_GENERATE') ?? true;
+    const rcMinBankSize =
+      this.configService.get<number>('RAZONAMIENTO_CUANTITATIVO_MIN_BANK_SIZE') ?? 20;
+    const rcMinUnseen =
+      this.configService.get<number>('RAZONAMIENTO_CUANTITATIVO_MIN_UNSEEN') ?? 10;
+    const rcTargetNeeded = Math.max(requestedCount ?? mod.default_question_count, rcMinUnseen);
+
+    if (
+      mod.slug === 'razonamiento-cuantitativo' &&
+      rcAutoGenerate &&
+      (candidateRows.length < rcMinBankSize || unseenCount < rcTargetNeeded)
+    ) {
+      const rcSources: Array<'worldbank' | 'datosgov'> =
+        Math.random() < 0.5 ? ['worldbank', 'datosgov'] : ['datosgov', 'worldbank'];
+
+      for (const source of rcSources) {
+        try {
+          const result = await this.ingestionRepo.syncPublicSource(
+            source,
+            'razonamiento-cuantitativo',
+            1,
+            userId,
+          );
+          if (result.itemsCreated > 0) {
+            const { data: refreshed } = await admin
+              .from('questions')
+              .select('id, module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip')
+              .eq('is_active', true)
+              .eq('module_id', mod.id);
+            candidateRows = (refreshed ?? []) as QuestionRow[];
+            break;
+          }
+        } catch (err) {
+          this.logger.warn(
+            `Auto-replenish via ${source} failed for razonamiento-cuantitativo: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
+
+      // Respaldo inmediato con tablas paramétricas TS si las APIs externas no bastan para llegar a 20.
+      if (candidateRows.length < rcMinBankSize) {
+        const deficit = rcMinBankSize - candidateRows.length;
+        const fallbackBatch = this.parametricGenerator.generateBatchForModule(
+          'razonamiento-cuantitativo',
+          deficit,
+        );
+        await this.ingestionRepo.importPayload(
+          {
+            moduleSlug: 'razonamiento-cuantitativo',
+            stimuli: fallbackBatch.stimuli,
+            questions: fallbackBatch.questions,
+          },
+          'parametric',
+          userId,
+        );
+        const { data: refreshed } = await admin
+          .from('questions')
+          .select('id, module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip')
+          .eq('is_active', true)
+          .eq('module_id', mod.id);
+        candidateRows = (refreshed ?? []) as QuestionRow[];
+      }
+    }
+
     if (candidateRows.length === 0) {
       throw new DomainError(
         `No hay preguntas activas disponibles para el módulo "${mod.name}".`,
@@ -286,7 +359,9 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
     const defaultModuleCount =
       mod.slug === 'lectura-critica'
         ? Math.max(mod.default_question_count, minBankSize)
-        : mod.default_question_count;
+        : mod.slug === 'razonamiento-cuantitativo'
+          ? Math.max(mod.default_question_count, rcMinBankSize)
+          : mod.default_question_count;
 
     const targetCount = Math.min(
       requestedCount ?? defaultModuleCount,
