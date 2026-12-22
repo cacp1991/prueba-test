@@ -20,6 +20,7 @@
     "@app/shared": "1.0.0",
     "@supabase/supabase-js": "^2.49.4",
     "chart.js": "^4.6.3",
+    "mermaid": "^13.0.0",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0"
   },

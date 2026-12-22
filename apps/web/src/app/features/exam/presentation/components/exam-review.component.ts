@@ -1,18 +1,17 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { SaberIconComponent } from '../../../../shared/ui/saber-icon.component';
-import { StimulusChartComponent } from '../../../../shared/ui/stimulus-chart.component';
+import { StimulusViewerComponent } from '../../../../shared/ui/stimulus-viewer.component';
 import {
   cleanDisplayText,
   computeStimulusRangeLabel,
-  parseStimulusBlocks,
 } from '../../../../shared/utils/stimulus-blocks.util';
 import type { ExamReview } from '../../domain/models/exam-attempt.model';
 
 @Component({
   selector: 'app-exam-review',
   standalone: true,
-  imports: [RouterLink, SaberIconComponent, StimulusChartComponent],
+  imports: [RouterLink, SaberIconComponent, StimulusViewerComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let r = review();
@@ -98,44 +97,7 @@ import type { ExamReview } from '../../domain/models/exam-attempt.model';
             </div>
 
             @if (q.stimulus; as st) {
-              <h2 class="reading-title">{{ cleanText(st.title) }}</h2>
-              <div class="reading-body">
-                @for (block of stimulusBlocks(); track $index) {
-                  @if (block.type === 'text') {
-                    <p class="reading-text">{{ block.content }}</p>
-                  } @else {
-                    <div class="table-wrap">
-                      <table class="stimulus-table">
-                        <thead>
-                          <tr>
-                            @for (head of block.headers; track $index) {
-                              <th>{{ head }}</th>
-                            }
-                          </tr>
-                        </thead>
-                        <tbody>
-                          @for (row of block.rows; track $index) {
-                            <tr>
-                              @for (cell of row; track $index) {
-                                <td>{{ cell }}</td>
-                              }
-                            </tr>
-                          }
-                        </tbody>
-                      </table>
-                    </div>
-                    <app-stimulus-chart
-                      [headers]="block.headers"
-                      [rows]="block.rows"
-                      [title]="cleanText(st.title)"
-                    />
-                  }
-                }
-              </div>
-
-              @if (st.sourceCitation) {
-                <p class="reading-citation">{{ st.sourceCitation }}</p>
-              }
+              <app-stimulus-viewer [stimulus]="st" />
             } @else {
               <h2 class="reading-title">{{ q.competencyName }}</h2>
               <p class="reading-text">{{ q.affirmation || 'Revisa el enunciado y analiza cada opción con base en la evidencia del área.' }}</p>
@@ -797,11 +759,6 @@ export class ExamReviewComponent {
   });
 
   protected readonly cleanText = cleanDisplayText;
-
-  protected readonly stimulusBlocks = computed(() => {
-    const body = this.currentQuestion()?.stimulus?.bodyMarkdown ?? '';
-    return parseStimulusBlocks(body);
-  });
 
   protected readonly stimulusRange = computed(() => {
     const q = this.currentQuestion();

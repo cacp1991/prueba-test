@@ -4,6 +4,7 @@ import {
   AI_QUESTION_GENERATOR_PORT,
   type AiQuestionGeneratorPort,
 } from '../ai-generator/ai-generator.port.js';
+import { buildProjectFinanceBatch } from '../project-engine/project-math.engine.js';
 import {
   buildDeterministicBatchFromDataset,
   buildVerifiedSeedsFromSeries,
@@ -172,6 +173,35 @@ export class DatosGovSourceAdapter implements ContentSourcePort {
 
       const seeds = buildVerifiedSeedsFromSeries(dataset, { randomizeVariant: true });
       if (seeds.length === 0) {
+        continue;
+      }
+
+      if (moduleSlug === 'formulacion-proyectos') {
+        const financeBatch = buildProjectFinanceBatch({
+          sourceCitation: dataset.sourceCitation,
+          sourceUrl: spec.portalUrl,
+          license: 'Datos Abiertos Colombia (Open Data)',
+          sourceTag: 'datosgov',
+          contextNote: `${spec.title}: promedio reciente entre ${rows[0]!.value} y ${rows[rows.length - 1]!.value} ${spec.unit} (${rows[0]!.label}–${rows[rows.length - 1]!.label}).`,
+        });
+        if (this.aiGenerator.isConfigured()) {
+          try {
+            const generated = await this.aiGenerator.generateVerifiedProjectMathQuestions({
+              stimulus: financeBatch.stimulus,
+              seeds: financeBatch.seeds,
+              sourceTag: 'datosgov',
+            });
+            stimuli.push(generated.stimulus);
+            questions.push(...generated.questions);
+            continue;
+          } catch (err) {
+            this.logger.warn(
+              `AI finance enrichment failed for datos.gov.co ${spec.id}, using deterministic TS math: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+        }
+        stimuli.push(financeBatch.stimulus);
+        questions.push(...financeBatch.fallbackQuestions);
         continue;
       }
 

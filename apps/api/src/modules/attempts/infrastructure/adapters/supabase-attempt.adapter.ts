@@ -12,12 +12,14 @@ import type {
   DifficultyLevel,
   EssayEvaluationDto,
   ModuleCategory,
+  PublicSourceName,
   QuestionType,
   ResourceType,
   ReviewedOptionDto,
   ReviewedQuestionDto,
   SaveAnswerRequestDto,
   StimulusContentType,
+  StimulusMediaMetadataDto,
   StudyResourceDto,
 } from '@app/shared';
 import {
@@ -82,6 +84,7 @@ interface StimulusRow {
   title: string;
   content_type: StimulusContentType;
   body_markdown: string;
+  media_metadata?: Record<string, unknown> | null;
   source_citation: string | null;
   source_url: string | null;
   license: string | null;
@@ -135,7 +138,84 @@ interface ResourceRow {
   is_official: boolean;
 }
 
-const OPTION_LABELS = ['A', 'B', 'C', 'D', 'E', 'F'];
+const OPTION_LABELS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+
+interface ModuleReplenishPolicy {
+  sources: PublicSourceName[];
+  maxSyncs: number;
+  requiresAi: boolean;
+  supportsParametricFallback: boolean;
+  minBankEnv?: string;
+  minUnseenEnv?: string;
+  autoGenerateEnv?: string;
+  defaultMinBank?: number;
+  defaultMinUnseen?: number;
+}
+
+const MODULE_REPLENISH_POLICIES: Record<string, ModuleReplenishPolicy> = {
+  'lectura-critica': {
+    sources: ['gutendex', 'openalex'],
+    maxSyncs: 1,
+    requiresAi: true,
+    supportsParametricFallback: false,
+    autoGenerateEnv: 'LECTURA_CRITICA_AUTO_GENERATE',
+    minBankEnv: 'LECTURA_CRITICA_MIN_BANK_SIZE',
+    minUnseenEnv: 'LECTURA_CRITICA_MIN_UNSEEN',
+  },
+  'razonamiento-cuantitativo': {
+    sources: ['openmeteo', 'worldbank', 'datosgov'],
+    maxSyncs: 2,
+    requiresAi: false,
+    supportsParametricFallback: true,
+    autoGenerateEnv: 'RAZONAMIENTO_CUANTITATIVO_AUTO_GENERATE',
+    minBankEnv: 'RAZONAMIENTO_CUANTITATIVO_MIN_BANK_SIZE',
+    minUnseenEnv: 'RAZONAMIENTO_CUANTITATIVO_MIN_UNSEEN',
+  },
+  'competencias-ciudadanas': {
+    sources: ['constitution', 'wikipedia'],
+    maxSyncs: 2,
+    requiresAi: false,
+    supportsParametricFallback: false,
+  },
+  'formulacion-proyectos-ingenieria': {
+    sources: ['openalex', 'parametric'],
+    maxSyncs: 2,
+    requiresAi: false,
+    supportsParametricFallback: true,
+  },
+  'estudio-proyectual': {
+    sources: ['wikimedia', 'wikipedia'],
+    maxSyncs: 2,
+    requiresAi: false,
+    supportsParametricFallback: false,
+  },
+  ingles: {
+    sources: ['wikipedia_en', 'gutendex', 'datamuse'],
+    maxSyncs: 2,
+    requiresAi: false,
+    supportsParametricFallback: false,
+  },
+  'comunicacion-escrita': {
+    sources: ['debate'],
+    maxSyncs: 1,
+    requiresAi: false,
+    supportsParametricFallback: false,
+    defaultMinBank: 10,
+    defaultMinUnseen: 2,
+  },
+  'diseno-de-software': {
+    sources: ['software_standards', 'openalex'],
+    maxSyncs: 2,
+    requiresAi: false,
+    supportsParametricFallback: false,
+  },
+  'formulacion-proyectos': {
+    sources: ['worldbank', 'datosgov', 'parametric'],
+    maxSyncs: 2,
+    requiresAi: false,
+    supportsParametricFallback: true,
+  },
+};
 
 @Injectable()
 export class SupabaseAttemptsAdapter implements AttemptsRepository {
@@ -195,9 +275,8 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
     if (qErr) throw new Error(qErr.message);
 
     let candidateRows = (qData ?? []) as QuestionRow[];
-    const autoReplenishSupported =
-      mod.slug === 'lectura-critica' || mod.slug === 'razonamiento-cuantitativo';
-    if (candidateRows.length === 0 && !autoReplenishSupported) {
+    const policy = MODULE_REPLENISH_POLICIES[mod.slug];
+    if (candidateRows.length === 0 && !policy) {
       throw new DomainError(
         `No hay preguntas activas disponibles para el módulo "${mod.name}".`,
         'EMPTY_QUESTION_BANK',
@@ -227,81 +306,39 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
       }
     }
 
-    // Auto-replenish Lectura Crítica via Layer 1 (Gutendex/OpenAlex) + Layer 2 (Gemini/Groq)
-    // when bank size < LECTURA_CRITICA_MIN_BANK_SIZE or unseen items drop below threshold.
-    const autoGenerate = this.configService.get<boolean>('LECTURA_CRITICA_AUTO_GENERATE') ?? true;
-    const minBankSize = this.configService.get<number>('LECTURA_CRITICA_MIN_BANK_SIZE') ?? 20;
-    const minUnseen = this.configService.get<number>('LECTURA_CRITICA_MIN_UNSEEN') ?? 10;
-    const unseenCount = candidateRows.filter((q) => !recentlySeenIds.has(q.id)).length;
-    const targetNeeded = Math.max(requestedCount ?? mod.default_question_count, minUnseen);
+    // Auto-replenish any active Saber Pro module using its Layer 1 + Layer 2 policy.
+    const defaultAutoGenerate = this.configService.get<boolean>('AUTO_GENERATE_DEFAULT') ?? true;
+    const defaultMinBank = this.configService.get<number>('MODULE_MIN_BANK_SIZE') ?? 20;
+    const defaultMinUnseen = this.configService.get<number>('MODULE_MIN_UNSEEN') ?? 10;
+
+    const moduleAutoGenerate = policy?.autoGenerateEnv
+      ? (this.configService.get<boolean>(policy.autoGenerateEnv) ?? defaultAutoGenerate)
+      : defaultAutoGenerate;
+    const moduleMinBank = policy?.minBankEnv
+      ? (this.configService.get<number>(policy.minBankEnv) ?? policy.defaultMinBank ?? defaultMinBank)
+      : (policy?.defaultMinBank ?? defaultMinBank);
+    const moduleMinUnseen = policy?.minUnseenEnv
+      ? (this.configService.get<number>(policy.minUnseenEnv) ??
+        policy.defaultMinUnseen ??
+        defaultMinUnseen)
+      : (policy?.defaultMinUnseen ?? defaultMinUnseen);
+
+    let unseenCount = candidateRows.filter((q) => !recentlySeenIds.has(q.id)).length;
+    const targetNeeded = Math.max(requestedCount ?? mod.default_question_count, moduleMinUnseen);
 
     if (
-      mod.slug === 'lectura-critica' &&
-      autoGenerate &&
-      this.aiGenerator.isConfigured() &&
-      (candidateRows.length < minBankSize || unseenCount < targetNeeded)
+      policy &&
+      moduleAutoGenerate &&
+      (!policy.requiresAi || this.aiGenerator.isConfigured()) &&
+      (candidateRows.length < moduleMinBank || unseenCount < targetNeeded)
     ) {
-      const sources: Array<'gutendex' | 'openalex'> =
-        Math.random() < 0.5 ? ['gutendex', 'openalex'] : ['openalex', 'gutendex'];
-
-      for (const source of sources) {
-        try {
-          const result = await this.ingestionRepo.syncPublicSource(
-            source,
-            'lectura-critica',
-            1,
-            userId,
-          );
-          if (result.itemsCreated > 0) {
-            const { data: refreshed } = await admin
-              .from('questions')
-              .select('id, module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip')
-              .eq('is_active', true)
-              .eq('module_id', mod.id);
-            candidateRows = (refreshed ?? []) as QuestionRow[];
-            break;
-          }
-        } catch (err) {
-          this.logger.warn(
-            `Auto-replenish via ${source} failed for lectura-critica: ${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
-      }
-    }
-
-    // Auto-replenish Razonamiento Cuantitativo via live open data (Open-Meteo / Banco Mundial / datos.gov.co)
-    // with TypeScript arithmetic validation and fresh engineering parametric items.
-    const rcAutoGenerate =
-      this.configService.get<boolean>('RAZONAMIENTO_CUANTITATIVO_AUTO_GENERATE') ?? true;
-    const rcMinBankSize =
-      this.configService.get<number>('RAZONAMIENTO_CUANTITATIVO_MIN_BANK_SIZE') ?? 20;
-    const rcMinUnseen =
-      this.configService.get<number>('RAZONAMIENTO_CUANTITATIVO_MIN_UNSEEN') ?? 10;
-    let rcUnseenCount = candidateRows.filter((q) => !recentlySeenIds.has(q.id)).length;
-    const rcTargetNeeded = Math.max(requestedCount ?? mod.default_question_count, rcMinUnseen);
-
-    if (
-      mod.slug === 'razonamiento-cuantitativo' &&
-      rcAutoGenerate &&
-      (candidateRows.length < rcMinBankSize || rcUnseenCount < rcTargetNeeded)
-    ) {
-      const rcSources: Array<'openmeteo' | 'worldbank' | 'datosgov'> = [
-        'openmeteo',
-        'worldbank',
-        'datosgov',
-      ];
-      rcSources.sort(() => Math.random() - 0.5);
+      const sources = [...policy.sources].sort(() => Math.random() - 0.5);
       let syncedSources = 0;
 
-      for (const source of rcSources) {
-        if (syncedSources >= 2) break;
+      for (const source of sources) {
+        if (syncedSources >= policy.maxSyncs) break;
         try {
-          const result = await this.ingestionRepo.syncPublicSource(
-            source,
-            'razonamiento-cuantitativo',
-            1,
-            userId,
-          );
+          const result = await this.ingestionRepo.syncPublicSource(source, mod.slug, 1, userId);
           if (result.itemsCreated > 0) {
             syncedSources += 1;
             const { data: refreshed } = await admin
@@ -310,40 +347,41 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
               .eq('is_active', true)
               .eq('module_id', mod.id);
             candidateRows = (refreshed ?? []) as QuestionRow[];
-            rcUnseenCount = candidateRows.filter((q) => !recentlySeenIds.has(q.id)).length;
+            unseenCount = candidateRows.filter((q) => !recentlySeenIds.has(q.id)).length;
           }
         } catch (err) {
           this.logger.warn(
-            `Auto-replenish via ${source} failed for razonamiento-cuantitativo: ${err instanceof Error ? err.message : String(err)}`,
+            `Auto-replenish via ${source} failed for ${mod.slug}: ${err instanceof Error ? err.message : String(err)}`,
           );
         }
       }
 
-      // Completa con tablas y ejercicios de ingeniería TS si aún faltan preguntas nuevas o para llegar a 20.
-      const bankDeficit = Math.max(0, rcMinBankSize - candidateRows.length);
-      const unseenDeficit = Math.max(0, rcTargetNeeded - rcUnseenCount);
-      const toGenerate = Math.min(Math.max(bankDeficit, unseenDeficit), 10);
+      if (policy.supportsParametricFallback) {
+        const bankDeficit = Math.max(0, moduleMinBank - candidateRows.length);
+        const unseenDeficit = Math.max(0, targetNeeded - unseenCount);
+        const toGenerate = Math.min(Math.max(bankDeficit, unseenDeficit), 10);
 
-      if (toGenerate > 0) {
-        const fallbackBatch = this.parametricGenerator.generateBatchForModule(
-          'razonamiento-cuantitativo',
-          toGenerate,
-        );
-        await this.ingestionRepo.importPayload(
-          {
-            moduleSlug: 'razonamiento-cuantitativo',
-            stimuli: fallbackBatch.stimuli,
-            questions: fallbackBatch.questions,
-          },
-          'parametric',
-          userId,
-        );
-        const { data: refreshed } = await admin
-          .from('questions')
-          .select('id, module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip')
-          .eq('is_active', true)
-          .eq('module_id', mod.id);
-        candidateRows = (refreshed ?? []) as QuestionRow[];
+        if (toGenerate > 0) {
+          const fallbackBatch = this.parametricGenerator.generateBatchForModule(
+            mod.slug,
+            toGenerate,
+          );
+          await this.ingestionRepo.importPayload(
+            {
+              moduleSlug: mod.slug,
+              stimuli: fallbackBatch.stimuli,
+              questions: fallbackBatch.questions,
+            },
+            'parametric',
+            userId,
+          );
+          const { data: refreshed } = await admin
+            .from('questions')
+            .select('id, module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip')
+            .eq('is_active', true)
+            .eq('module_id', mod.id);
+          candidateRows = (refreshed ?? []) as QuestionRow[];
+        }
       }
     }
 
@@ -369,12 +407,9 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
       optionIdsByQ.set(opt.question_id, list);
     }
 
-    const defaultModuleCount =
-      mod.slug === 'lectura-critica'
-        ? Math.max(mod.default_question_count, minBankSize)
-        : mod.slug === 'razonamiento-cuantitativo'
-          ? Math.max(mod.default_question_count, rcMinBankSize)
-          : mod.default_question_count;
+    const defaultModuleCount = !mod.supports_essay
+      ? Math.max(mod.default_question_count, moduleMinBank)
+      : mod.default_question_count;
 
     const targetCount = Math.min(
       requestedCount ?? defaultModuleCount,
@@ -525,7 +560,7 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
       if (!qMeta) continue;
 
       if (qMeta.question_type === 'essay') {
-        const evaluation = this.essayEvaluator.evaluate(
+        const evaluation = await this.essayEvaluator.evaluate(
           item.essay_response ?? '',
           qMeta.prompt_markdown,
         );
@@ -681,11 +716,26 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
 
   private mapStimulus(row: StimulusRow | undefined): AttemptStimulusDto | null {
     if (!row) return null;
+    const rawMeta = row.media_metadata;
+    let mediaMetadata: StimulusMediaMetadataDto | null = null;
+    if (rawMeta && typeof rawMeta === 'object') {
+      const imageUrl =
+        typeof rawMeta['imageUrl'] === 'string' && rawMeta['imageUrl'].startsWith('https://')
+          ? rawMeta['imageUrl']
+          : undefined;
+      const imageAlt = typeof rawMeta['imageAlt'] === 'string' ? rawMeta['imageAlt'] : undefined;
+      const imageCaption =
+        typeof rawMeta['imageCaption'] === 'string' ? rawMeta['imageCaption'] : undefined;
+      if (imageUrl || imageAlt || imageCaption) {
+        mediaMetadata = { imageUrl, imageAlt, imageCaption };
+      }
+    }
     return {
       id: row.id,
       title: sanitizeDisplayText(row.title),
       contentType: row.content_type,
       bodyMarkdown: row.body_markdown,
+      mediaMetadata,
       sourceCitation: row.source_citation,
       sourceUrl: row.source_url,
       license: row.license,

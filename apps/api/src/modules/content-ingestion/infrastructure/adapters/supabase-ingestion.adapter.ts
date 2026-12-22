@@ -56,6 +56,7 @@ export class SupabaseIngestionAdapter implements ContentIngestionRepository {
           title: stimulus.title,
           content_type: stimulus.contentType,
           body_markdown: stimulus.bodyMarkdown,
+          media_metadata: stimulus.mediaMetadata ?? {},
           source_citation: stimulus.sourceCitation ?? null,
           source_url: stimulus.sourceUrl ?? null,
           license: stimulus.license ?? null,
@@ -101,6 +102,7 @@ export class SupabaseIngestionAdapter implements ContentIngestionRepository {
           study_tip: q.studyTip ?? null,
           origin: q.origin ?? 'curated',
           fingerprint: q.fingerprint,
+          rubric_json: q.rubricJson ?? null,
         })
         .select('id')
         .single();

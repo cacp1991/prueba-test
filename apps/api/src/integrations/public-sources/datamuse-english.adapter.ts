@@ -34,17 +34,34 @@ export class DatamuseEnglishSourceAdapter implements ContentSourcePort {
     const questions: GeneratedContentBatch['questions'] = [];
     const safeCount = Math.min(Math.max(count, 1), 5);
 
+    const labels8 = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+    const distractorCount = words.length >= 8 ? 7 : 3;
+
     for (let i = 0; i < safeCount && i < words.length; i++) {
       const target = words[i]!;
       const rawDef = target.defs![0]!.replace(/^[a-z]+\t/i, '').trim();
       const distractors = words
         .filter((w) => w.word !== target.word)
-        .slice(0, 3)
+        .sort(() => Math.random() - 0.5)
+        .slice(0, distractorCount)
         .map((w) => w.word);
 
-      if (distractors.length < 3 || rawDef.length < 10) {
+      if (distractors.length < distractorCount || rawDef.length < 10) {
         continue;
       }
+
+      const optionPool = [
+        {
+          contentMarkdown: target.word,
+          isCorrect: true,
+          explanation: `Correct: "${target.word}" directly matches this definition.`,
+        },
+        ...distractors.map((word) => ({
+          contentMarkdown: word,
+          isCorrect: false,
+          explanation: `"${word}" belongs to the same topic field but carries a different meaning.`,
+        })),
+      ].sort(() => Math.random() - 0.5);
 
       questions.push({
         competencyName: 'Vocabulario y definiciones',
@@ -52,23 +69,13 @@ export class DatamuseEnglishSourceAdapter implements ContentSourcePort {
         difficulty: 'medium',
         origin: 'public_api',
         fingerprint: `datamuse-${topic}-${target.word.toLowerCase()}`,
-        promptMarkdown: `Read the definition and choose the best matching English word (topic: *${topic}*):\n\n"${rawDef}"`,
+        promptMarkdown: `Part 2 (Matching A–${labels8[distractorCount]}): Read the description and select the word that matches it (topic: ${topic}):\n\n"${rawDef}"`,
         generalExplanation: `The word "${target.word}" matches the definition "${rawDef}".`,
         studyTip: 'Associate new words with their category and usage context rather than isolated translations.',
-        options: [
-          {
-            label: 'A',
-            contentMarkdown: target.word,
-            isCorrect: true,
-            explanation: `Correct: "${target.word}" directly matches this definition.`,
-          },
-          ...distractors.map((word, idx) => ({
-            label: ['B', 'C', 'D'][idx]!,
-            contentMarkdown: word,
-            isCorrect: false,
-            explanation: `"${word}" belongs to the same topic field but carries a different meaning.`,
-          })),
-        ],
+        options: optionPool.map((opt, idx) => ({
+          label: labels8[idx]!,
+          ...opt,
+        })),
       });
     }
 

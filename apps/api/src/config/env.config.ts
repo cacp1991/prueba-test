@@ -61,6 +61,9 @@ const envSchema = z.object({
   RAZONAMIENTO_CUANTITATIVO_MIN_BANK_SIZE: z.coerce.number().int().positive().default(20),
   RAZONAMIENTO_CUANTITATIVO_AUTO_GENERATE: booleanString.default(true),
   RAZONAMIENTO_CUANTITATIVO_MIN_UNSEEN: z.coerce.number().int().positive().default(10),
+  AUTO_GENERATE_DEFAULT: booleanString.default(true),
+  MODULE_MIN_BANK_SIZE: z.coerce.number().int().positive().default(20),
+  MODULE_MIN_UNSEEN: z.coerce.number().int().positive().default(10),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

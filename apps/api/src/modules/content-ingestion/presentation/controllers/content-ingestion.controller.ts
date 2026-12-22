@@ -17,12 +17,17 @@ import {
 const VALID_SOURCES: PublicSourceName[] = [
   'parametric',
   'wikipedia',
+  'wikipedia_en',
   'datamuse',
   'openalex',
   'gutendex',
   'worldbank',
   'datosgov',
   'openmeteo',
+  'constitution',
+  'wikimedia',
+  'debate',
+  'software_standards',
 ];
 
 @ApiTags('Content Ingestion (Admin)')

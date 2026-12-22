@@ -4,6 +4,7 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsObject,
   IsOptional,
   IsString,
   Max,
@@ -15,6 +16,7 @@ import type {
   QuestionType,
   ResourceType,
   StimulusContentType,
+  StimulusMediaMetadataDto,
 } from '@app/shared';
 
 class ImportOptionDto {
@@ -29,6 +31,7 @@ class ImportStimulusBodyDto {
   @IsString() title!: string;
   @IsIn(['text', 'table', 'diagram', 'conversation', 'prompt']) contentType!: StimulusContentType;
   @IsString() bodyMarkdown!: string;
+  @IsOptional() @IsObject() mediaMetadata?: StimulusMediaMetadataDto;
   @IsOptional() @IsString() sourceCitation?: string;
   @IsOptional() @IsString() sourceUrl?: string;
   @IsOptional() @IsString() license?: string;
@@ -44,6 +47,7 @@ class ImportQuestionBodyDto {
   @IsOptional() @IsString() studyTip?: string;
   @IsOptional() @IsIn(['curated', 'parametric', 'public_api']) origin?: 'curated' | 'parametric' | 'public_api';
   @IsString() fingerprint!: string;
+  @IsOptional() @IsObject() rubricJson?: Record<string, unknown>;
   @IsArray() @ValidateNested({ each: true }) @Type(() => ImportOptionDto) options!: ImportOptionDto[];
 }
 

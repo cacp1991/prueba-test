@@ -1,15 +1,25 @@
-import type { DifficultyLevel, QuestionType, StimulusContentType } from './attempts.contracts.js';
+import type {
+  DifficultyLevel,
+  QuestionType,
+  StimulusContentType,
+  StimulusMediaMetadataDto,
+} from './attempts.contracts.js';
 import type { ResourceType } from './modules.contracts.js';
 
 export type PublicSourceName =
   | 'parametric'
   | 'wikipedia'
+  | 'wikipedia_en'
   | 'datamuse'
   | 'openalex'
   | 'gutendex'
   | 'worldbank'
   | 'datosgov'
-  | 'openmeteo';
+  | 'openmeteo'
+  | 'constitution'
+  | 'wikimedia'
+  | 'debate'
+  | 'software_standards';
 
 export interface ImportQuestionOptionDto {
   label: string;
@@ -23,6 +33,7 @@ export interface ImportStimulusDto {
   title: string;
   contentType: StimulusContentType;
   bodyMarkdown: string;
+  mediaMetadata?: StimulusMediaMetadataDto;
   sourceCitation?: string;
   sourceUrl?: string;
   license?: string;
@@ -38,6 +49,7 @@ export interface ImportQuestionDto {
   studyTip?: string;
   origin?: 'curated' | 'parametric' | 'public_api';
   fingerprint: string;
+  rubricJson?: Record<string, unknown>;
   options: ImportQuestionOptionDto[];
 }
 

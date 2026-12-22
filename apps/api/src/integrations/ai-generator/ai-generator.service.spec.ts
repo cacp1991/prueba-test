@@ -302,4 +302,146 @@ describe('AiGeneratorService', () => {
     expect(result.provider).toBe('groq');
     expect(result.questions).toHaveLength(1);
   });
+
+  it('generates English Part 4 cloze items with 3 options (A-C)', async () => {
+    const clozePayload = {
+      questions: [
+        {
+          competencyName: 'Gramática y lectura en contexto',
+          difficulty: 'low',
+          promptMarkdown: 'She ____ to the library every morning.',
+          options: [
+            { label: 'A', contentMarkdown: 'go', isCorrect: false, explanation: 'Wrong agreement.' },
+            { label: 'B', contentMarkdown: 'goes', isCorrect: true, explanation: 'Third person singular.' },
+            { label: 'C', contentMarkdown: 'going', isCorrect: false, explanation: 'Needs auxiliary.' },
+          ],
+          generalExplanation: 'Simple present third-person singular takes -es after go.',
+          studyTip: 'Check subject-verb agreement.',
+        },
+      ],
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: JSON.stringify(clozePayload) }] } }],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const service = new AiGeneratorService(createConfig({ GEMINI_API_KEY: 'gem-key' }));
+    const result = await service.generateDomainQuestions({
+      moduleSlug: 'ingles',
+      sourceTag: 'wikipedia_en',
+      title: 'Library',
+      bodyMarkdown: 'A library is a collection of books and resources open to the public.',
+      sourceCitation: 'Wikipedia (EN)',
+      license: 'CC BY-SA 4.0',
+      questionCount: 1,
+      questionType: 'cloze',
+      optionCount: 3,
+      partLabel: 'Part 4 — Cloze (A-C)',
+    });
+
+    expect(result.questions[0]?.questionType).toBe('cloze');
+    expect(result.questions[0]?.options.map((o) => o.label)).toEqual(['A', 'B', 'C']);
+  });
+
+  it('generates Software Design Mermaid diagram and validated questions', async () => {
+    const dsPayload = {
+      diagramTitle: 'Arquitectura Observer',
+      contextSummary: 'Un publicador notifica cambios a múltiples suscriptores.',
+      mermaidDiagram: 'classDiagram\n  class Subject {\n    +notify()\n  }\n  Subject --> Observer',
+      questions: [
+        {
+          competencyName: 'Modelado y arquitectura',
+          difficulty: 'medium',
+          promptMarkdown: '¿Qué ventaja aporta el patrón Observer en el diagrama?',
+          options: [
+            { label: 'A', contentMarkdown: 'Bajo acoplamiento entre emisor y oyentes.', isCorrect: true, explanation: 'Permite añadir observadores.' },
+            { label: 'B', contentMarkdown: 'Mayor duplicación de estado global.', isCorrect: false, explanation: 'No es su objetivo.' },
+            { label: 'C', contentMarkdown: 'Elimina las interfaces del sistema.', isCorrect: false, explanation: 'Al contrario, se apoya en ellas.' },
+            { label: 'D', contentMarkdown: 'Impide suscripciones dinámicas.', isCorrect: false, explanation: 'Sí permite suscripciones en tiempo de ejecución.' },
+          ],
+          generalExplanation: 'Observer desacopla el emisor de los componentes interesados en sus eventos.',
+          studyTip: 'Identifica la interfaz de notificación.',
+        },
+      ],
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: JSON.stringify(dsPayload) }] } }],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const service = new AiGeneratorService(createConfig({ GEMINI_API_KEY: 'gem-key' }));
+    const result = await service.generateSoftwareDesignQuestions({
+      sourceTag: 'software_standards',
+      topicTitle: 'Observer',
+      contextText: 'Notificación desacoplada de eventos.',
+      sourceCitation: 'GoF',
+      license: 'CC BY 4.0',
+      questionCount: 1,
+    });
+
+    expect(result.stimulus.contentType).toBe('diagram');
+    expect(result.stimulus.bodyMarkdown).toContain('```mermaid');
+    expect(result.questions).toHaveLength(1);
+  });
+
+  it('generates essay prompts and evaluates essays with rubric via AI', async () => {
+    const promptPayload = {
+      title: 'IA en las aulas',
+      contextMarkdown: 'Las universidades debaten si restringir o integrar la inteligencia artificial en evaluaciones.',
+      promptMarkdown: '¿Debe permitirse la IA generativa en exámenes universitarios?',
+      studyTip: 'Presenta tu tesis en el primer párrafo.',
+      rubricCriteria: ['Forma de expresión', 'Planteamiento definido', 'Organización'],
+    };
+    const evalPayload = {
+      overallScore: 80,
+      dimensions: [
+        { dimension: 'forma_expresion', label: 'Forma de expresión', score: 80, feedback: 'Claro y preciso.' },
+        { dimension: 'planteamiento_definido', label: 'Planteamiento definido', score: 80, feedback: 'Tesis explícita.' },
+        { dimension: 'organizacion_texto', label: 'Organización del texto', score: 80, feedback: 'Buena estructura.' },
+      ],
+      recommendations: ['Incluir un ejemplo concreto adicional.'],
+    };
+
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: JSON.stringify(promptPayload) }] } }],
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: JSON.stringify(evalPayload) }] } }],
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const service = new AiGeneratorService(createConfig({ GEMINI_API_KEY: 'gem-key' }));
+    const created = await service.generateEssayPrompt({
+      title: 'IA en educación',
+      context: 'Debate sobre uso académico.',
+      sourceCitation: 'Banco debate',
+    });
+    expect(created.questions[0]?.questionType).toBe('essay');
+
+    const evaluation = await service.evaluateEssayWithRubric(
+      'Texto de ensayo con suficientes palabras para probar la evaluación.',
+      '¿Pregunta?',
+    );
+    expect(evaluation.overallScore).toBe(80);
+  });
 });

@@ -130,35 +130,68 @@ export class OpenAlexSourceAdapter implements ContentSourcePort {
         });
       }
 
-      if (moduleSlug !== 'lectura-critica' || stimuli.length >= targetPassages) {
+      if (
+        (moduleSlug !== 'lectura-critica' &&
+          moduleSlug !== 'diseno-de-software' &&
+          moduleSlug !== 'formulacion-proyectos-ingenieria') ||
+        stimuli.length >= targetPassages
+      ) {
         continue;
       }
 
       const abstractText = reconstructOpenAlexAbstract(work.abstract_inverted_index);
       const excerpt = extractCoherentExcerpt(abstractText, {
-        minWords: 100,
+        minWords: 80,
         maxWords: 320,
       });
 
-      if (countWords(excerpt) < 80) {
+      if (countWords(excerpt) < 60) {
         continue;
       }
 
       if (this.aiGenerator.isConfigured()) {
         try {
-          const generated = await this.aiGenerator.generateCriticalReadingQuestions(
-            {
-              title: work.title,
-              bodyText: excerpt,
+          if (moduleSlug === 'lectura-critica') {
+            const generated = await this.aiGenerator.generateCriticalReadingQuestions(
+              {
+                title: work.title,
+                bodyText: excerpt,
+                sourceCitation: citation,
+                sourceUrl: resourceUrl,
+                license: 'Open Access (OpenAlex)',
+                sourceTag: 'openalex',
+              },
+              3,
+            );
+            stimuli.push(generated.stimulus);
+            questions.push(...generated.questions);
+          } else if (moduleSlug === 'diseno-de-software') {
+            const generated = await this.aiGenerator.generateSoftwareDesignQuestions({
+              sourceTag: 'openalex',
+              topicTitle: work.title,
+              contextText: excerpt,
               sourceCitation: citation,
               sourceUrl: resourceUrl,
               license: 'Open Access (OpenAlex)',
+              questionCount: 3,
+            });
+            stimuli.push(generated.stimulus);
+            questions.push(...generated.questions);
+          } else if (moduleSlug === 'formulacion-proyectos-ingenieria') {
+            const generated = await this.aiGenerator.generateDomainQuestions({
+              moduleSlug: 'formulacion-proyectos-ingenieria',
               sourceTag: 'openalex',
-            },
-            3,
-          );
-          stimuli.push(generated.stimulus);
-          questions.push(...generated.questions);
+              title: work.title,
+              bodyMarkdown: excerpt,
+              contentType: 'text',
+              sourceCitation: citation,
+              sourceUrl: resourceUrl,
+              license: 'Open Access (OpenAlex)',
+              questionCount: 3,
+            });
+            stimuli.push(generated.stimulus);
+            questions.push(...generated.questions);
+          }
         } catch (err) {
           this.logger.warn(
             `AI generation failed for OpenAlex work "${work.title}": ${err instanceof Error ? err.message : String(err)}`,

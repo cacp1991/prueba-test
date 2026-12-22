@@ -10,15 +10,15 @@ where slug in ('pensamiento-cientifico', 'simulacro-integral');
 
 insert into public.exam_modules (slug, name, category, description, icon, default_question_count, default_duration_minutes, supports_essay, is_active, sort_order)
 values
-  ('lectura-critica', 'Lectura Crítica', 'generic', 'Lee entre líneas. Comprende, interpreta y construye tu propio criterio.', 'book-open', 10, 60, false, true, 1),
-  ('razonamiento-cuantitativo', 'Razonamiento Cuantitativo', 'generic', 'Interpreta datos y encuentra soluciones a problemas cotidianos.', 'calculator', 10, 60, false, true, 2),
-  ('competencias-ciudadanas', 'Competencias Ciudadanas', 'generic', 'Reflexiona sobre tu entorno y la vida en comunidad.', 'users', 10, 60, false, true, 3),
+  ('lectura-critica', 'Lectura Crítica', 'generic', 'Lee entre líneas. Comprende, interpreta y construye tu propio criterio.', 'book-open', 20, 60, false, true, 1),
+  ('razonamiento-cuantitativo', 'Razonamiento Cuantitativo', 'generic', 'Interpreta datos y encuentra soluciones a problemas cotidianos.', 'calculator', 20, 60, false, true, 2),
+  ('competencias-ciudadanas', 'Competencias Ciudadanas', 'generic', 'Reflexiona sobre tu entorno y la vida en comunidad.', 'users', 20, 60, false, true, 3),
   ('comunicacion-escrita', 'Comunicación escrita', 'generic', 'Dale estructura, claridad y propósito a tus ideas.', 'pen-line', 1, 40, true, true, 4),
-  ('ingles', 'Inglés', 'generic', 'Conecta con el mundo a través de un nuevo idioma.', 'languages', 10, 60, false, true, 5),
-  ('diseno-de-software', 'Diseño de Software', 'specific', 'Transforma necesidades en soluciones de software.', 'code', 10, 60, false, true, 6),
-  ('estudio-proyectual', 'Estudio Proyectual', 'specific', 'Explora ideas y construye propuestas con sentido.', 'shapes', 10, 60, false, true, 7),
-  ('formulacion-proyectos-ingenieria', 'Formulación de Proyectos de Ingeniería', 'specific', 'Convierte una idea en un proyecto de ingeniería.', 'construction', 10, 60, false, true, 8),
-  ('formulacion-proyectos', 'Formulación, Evaluación y Gestión de Proyectos', 'specific', 'Planea, evalúa y lleva tus proyectos al siguiente nivel.', 'kanban', 10, 60, false, true, 9)
+  ('ingles', 'Inglés', 'generic', 'Conecta con el mundo a través de un nuevo idioma.', 'languages', 20, 60, false, true, 5),
+  ('diseno-de-software', 'Diseño de Software', 'specific', 'Transforma necesidades en soluciones de software.', 'code', 20, 60, false, true, 6),
+  ('estudio-proyectual', 'Estudio Proyectual', 'specific', 'Explora ideas y construye propuestas con sentido.', 'shapes', 20, 60, false, true, 7),
+  ('formulacion-proyectos-ingenieria', 'Formulación de Proyectos de Ingeniería', 'specific', 'Convierte una idea en un proyecto de ingeniería.', 'construction', 20, 60, false, true, 8),
+  ('formulacion-proyectos', 'Formulación, Evaluación y Gestión de Proyectos', 'specific', 'Planea, evalúa y lleva tus proyectos al siguiente nivel.', 'kanban', 20, 60, false, true, 9)
 on conflict (slug) do update set
   name = excluded.name,
   category = excluded.category,

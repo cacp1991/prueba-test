@@ -3,6 +3,10 @@ import { createHash } from 'node:crypto';
 import type { ImportQuestionDto, ImportStimulusDto } from '@app/shared';
 import { Decimal } from 'decimal.js';
 import {
+  buildEngineeringProjectBatch,
+  buildProjectFinanceBatch,
+} from '../project-engine/project-math.engine.js';
+import {
   buildDeterministicBatchFromDataset,
   formatSpanishNumber,
   generateParametricTableDataset,
@@ -82,6 +86,40 @@ export class ParametricQuestionGenerator {
     moduleSlug: string,
     count: number = 3,
   ): { stimuli: ImportStimulusDto[]; questions: ImportQuestionDto[] } {
+    if (moduleSlug === 'formulacion-proyectos-ingenieria') {
+      const stimuli: ImportStimulusDto[] = [];
+      const questions: ImportQuestionDto[] = [];
+      const safeCount = Math.max(0, Math.round(count));
+      while (questions.length < safeCount) {
+        const remaining = safeCount - questions.length;
+        if (remaining >= 3) {
+          const engBatch = buildEngineeringProjectBatch();
+          stimuli.push(engBatch.stimulus);
+          questions.push(...engBatch.fallbackQuestions.slice(0, Math.min(3, remaining)));
+          continue;
+        }
+        questions.push(...this.generateForModule(moduleSlug, remaining));
+      }
+      return { stimuli, questions: questions.slice(0, safeCount) };
+    }
+
+    if (moduleSlug === 'formulacion-proyectos') {
+      const stimuli: ImportStimulusDto[] = [];
+      const questions: ImportQuestionDto[] = [];
+      const safeCount = Math.max(0, Math.round(count));
+      while (questions.length < safeCount) {
+        const remaining = safeCount - questions.length;
+        if (remaining >= 3) {
+          const finBatch = buildProjectFinanceBatch();
+          stimuli.push(finBatch.stimulus);
+          questions.push(...finBatch.fallbackQuestions.slice(0, Math.min(3, remaining)));
+          continue;
+        }
+        questions.push(...this.generateForModule(moduleSlug, remaining));
+      }
+      return { stimuli, questions: questions.slice(0, safeCount) };
+    }
+
     if (moduleSlug !== 'razonamiento-cuantitativo') {
       return {
         stimuli: [],
