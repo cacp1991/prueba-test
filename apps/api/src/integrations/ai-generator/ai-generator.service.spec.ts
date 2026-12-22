@@ -238,4 +238,68 @@ describe('AiGeneratorService', () => {
     expect(secondUrl).toContain('openrouter.ai');
     expect(result.provider).toBe('openrouter');
   });
+
+  it('falls back across comma-separated GEMINI_MODEL entries when earlier models fail', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('quota exceeded', { status: 429 }))
+      .mockResolvedValueOnce(new Response('model overloaded', { status: 503 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: JSON.stringify(validPayload) }] } }],
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const service = new AiGeneratorService(
+      createConfig({
+        GEMINI_API_KEY: 'gem-key',
+        GEMINI_MODEL: 'gemini-3.5-flash-lite,gemini-3.6-flash,gemini-3.8-flash',
+      }),
+    );
+
+    const result = await service.generateCriticalReadingQuestions(samplePassage, 1);
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const urls = fetchMock.mock.calls.map((call) => (typeof call[0] === 'string' ? call[0] : ''));
+    expect(urls[0]).toContain('gemini-3.5-flash-lite');
+    expect(urls[1]).toContain('gemini-3.6-flash');
+    expect(urls[2]).toContain('gemini-3.8-flash');
+    expect(result.provider).toBe('gemini');
+    expect(result.questions).toHaveLength(1);
+  });
+
+  it('falls back across comma-separated GROQ_MODEL entries when the first model fails', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('rate limited', { status: 429 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { content: JSON.stringify(validPayload) } }],
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const service = new AiGeneratorService(
+      createConfig({
+        AI_PROVIDER_ORDER: 'groq,openrouter,gemini',
+        GROQ_API_KEY: 'groq-key',
+        GROQ_MODEL: 'openai/gpt-oss-120b,qwen/qwen3.8-27b',
+      }),
+    );
+
+    const result = await service.generateCriticalReadingQuestions(samplePassage, 1);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const firstBody = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string) as { model?: string };
+    const secondBody = JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string) as { model?: string };
+    expect(firstBody.model).toBe('openai/gpt-oss-120b');
+    expect(secondBody.model).toBe('qwen/qwen3.8-27b');
+    expect(result.provider).toBe('groq');
+    expect(result.questions).toHaveLength(1);
+  });
 });

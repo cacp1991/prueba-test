@@ -216,7 +216,9 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
               ? await this.callGroq(apiKey, systemPrompt, userPrompt)
               : await this.callOpenRouter(apiKey, systemPrompt, userPrompt);
 
-        return parseResult(rawJson, provider);
+        const result = parseResult(rawJson, provider);
+        this.logger.log(`Generated content successfully using ${labelByProvider[provider]}`);
+        return result;
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         errors.push(`${labelByProvider[provider]}: ${message}`);
@@ -288,12 +290,55 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
     return generatedReadingBatchSchema.parse(parsed);
   }
 
+  private resolveModels(envKey: string, defaultModel: string): string[] {
+    const rawModels = this.configService.get<string>(envKey) ?? defaultModel;
+    const models: string[] = [];
+
+    for (const entry of rawModels.split(',')) {
+      const model = entry.trim();
+      if (model && !models.includes(model)) {
+        models.push(model);
+      }
+    }
+
+    return models.length > 0 ? models : [defaultModel];
+  }
+
   private async callGemini(
     apiKey: string,
     systemPrompt: string,
     userPrompt: string,
   ): Promise<string> {
-    const model = this.configService.get<string>('GEMINI_MODEL') ?? 'gemini-2.0-flash';
+    const models = this.resolveModels('GEMINI_MODEL', 'gemini-3.5-flash-lite');
+    const errors: string[] = [];
+
+    for (let i = 0; i < models.length; i++) {
+      const model = models[i]!;
+      try {
+        const text = await this.callGeminiModel(apiKey, model, systemPrompt, userPrompt);
+        this.logger.log(`Gemini responded using model "${model}"`);
+        return text;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        errors.push(`${model}: ${message}`);
+        const nextModel = models[i + 1];
+        if (nextModel) {
+          this.logger.warn(
+            `Gemini model "${model}" failed (${message}), falling back to "${nextModel}"`,
+          );
+        }
+      }
+    }
+
+    throw new Error(errors.length === 1 ? errors[0]! : errors.join(' | '));
+  }
+
+  private async callGeminiModel(
+    apiKey: string,
+    model: string,
+    systemPrompt: string,
+    userPrompt: string,
+  ): Promise<string> {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
     const response = await fetch(url, {
@@ -328,7 +373,36 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
     systemPrompt: string,
     userPrompt: string,
   ): Promise<string> {
-    const model = this.configService.get<string>('GROQ_MODEL') ?? 'llama-3.3-70b-versatile';
+    const models = this.resolveModels('GROQ_MODEL', 'openai/gpt-oss-120b');
+    const errors: string[] = [];
+
+    for (let i = 0; i < models.length; i++) {
+      const model = models[i]!;
+      try {
+        const text = await this.callGroqModel(apiKey, model, systemPrompt, userPrompt);
+        this.logger.log(`Groq responded using model "${model}"`);
+        return text;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        errors.push(`${model}: ${message}`);
+        const nextModel = models[i + 1];
+        if (nextModel) {
+          this.logger.warn(
+            `Groq model "${model}" failed (${message}), falling back to "${nextModel}"`,
+          );
+        }
+      }
+    }
+
+    throw new Error(errors.length === 1 ? errors[0]! : errors.join(' | '));
+  }
+
+  private async callGroqModel(
+    apiKey: string,
+    model: string,
+    systemPrompt: string,
+    userPrompt: string,
+  ): Promise<string> {
     const url = 'https://api.groq.com/openai/v1/chat/completions';
 
     const response = await fetch(url, {
@@ -367,9 +441,8 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
     systemPrompt: string,
     userPrompt: string,
   ): Promise<string> {
-    const model =
-      this.configService.get<string>('OPENROUTER_MODEL') ??
-      'meta-llama/llama-3.3-70b-instruct:free';
+    const model = this.configService.get<string>('OPENROUTER_MODEL') ?? 'openrouter/free';
+    const webOrigin = this.configService.get<string>('WEB_ORIGIN') ?? 'http://localhost:4200';
     const url = 'https://openrouter.ai/api/v1/chat/completions';
 
     const response = await fetch(url, {
@@ -377,7 +450,7 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
-        'HTTP-Referer': 'http://localhost:4200',
+        'HTTP-Referer': webOrigin,
         'X-Title': 'Saber Pro Simulator',
       },
       body: JSON.stringify({
@@ -402,6 +475,7 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
     if (!text) {
       throw new Error('Empty response text from OpenRouter API');
     }
+    this.logger.log(`OpenRouter responded using model "${model}"`);
     return text;
   }
 
