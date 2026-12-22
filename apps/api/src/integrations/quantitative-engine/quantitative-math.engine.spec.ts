@@ -7,11 +7,13 @@ import {
   evaluateVerifiedFormula,
   formatSpanishNumber,
   generateParametricTableDataset,
+  getRecentYearLabels,
   numbersMatch,
   parseNumericToken,
   projectNextLinearValue,
   RAZONAMIENTO_CUANTITATIVO_COMPETENCIES,
   roundTo,
+  sanitizeDisplayText,
   type QuantitativeDatasetInput,
 } from './quantitative-math.engine.js';
 
@@ -137,5 +139,30 @@ describe('quantitative-math.engine', () => {
     expect(evaluateVerifiedFormula('import("fs")', {})).toBeNull();
     expect(evaluateVerifiedFormula('1 / 0', {})).toBeNull();
     expect(evaluateVerifiedFormula('', {})).toBeNull();
+  });
+
+  it('removes literal markdown bold markers and internal (Serie #NNN) labels', () => {
+    expect(
+      sanitizeDisplayText('Una biblioteca registró **190 préstamos** y **218 préstamos**.'),
+    ).toBe('Una biblioteca registró 190 préstamos y 218 préstamos.');
+    expect(
+      sanitizeDisplayText('**Producción agrícola trimestral de una cooperativa (Serie #393)**'),
+    ).toBe('Producción agrícola trimestral de una cooperativa');
+
+    const dataset = generateParametricTableDataset();
+    expect(dataset.title).not.toMatch(/\(Serie\s*#/i);
+
+    const recentYears = getRecentYearLabels(4);
+    expect(recentYears).toHaveLength(4);
+    expect(recentYears[3]).toBe(String(new Date().getFullYear()));
+    if (dataset.labelColumn === 'Año') {
+      expect(dataset.rows.map((r) => r.label)).toEqual(recentYears);
+    }
+
+    const batch = buildDeterministicBatchFromDataset(dataset, 3);
+    for (const q of batch.questions) {
+      expect(q.promptMarkdown).not.toContain('**');
+      expect(q.promptMarkdown).not.toMatch(/\(Serie\s*#/i);
+    }
   });
 });

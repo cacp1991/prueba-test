@@ -25,6 +25,16 @@ const envSchema = z.object({
   GEMINI_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).default('gemini-2.0-flash')),
   GROQ_API_KEY: optionalString,
   GROQ_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).default('llama-3.3-70b-versatile')),
+  OPENROUTER_API_KEY: optionalString,
+  OPENROUTER_MODEL: z.preprocess(
+    emptyToUndefined,
+    z.string().min(1).default('meta-llama/llama-3.3-70b-instruct:free'),
+  ),
+  // Prioridad de proveedores IA separados por coma (ej. "groq,openrouter,gemini")
+  AI_PROVIDER_ORDER: z.preprocess(
+    emptyToUndefined,
+    z.string().min(1).default('gemini,groq,openrouter'),
+  ),
   OPENALEX_API_KEY: optionalString,
   OPENALEX_EMAIL: optionalEmail,
   GUTENDEX_BASE_URL: z.preprocess(
@@ -41,6 +51,10 @@ const envSchema = z.object({
     z.string().url().default('https://www.datos.gov.co/resource'),
   ),
   DATOS_GOV_APP_TOKEN: optionalString,
+  OPENMETEO_BASE_URL: z.preprocess(
+    emptyToUndefined,
+    z.string().url().default('https://api.open-meteo.com/v1'),
+  ),
   LECTURA_CRITICA_MIN_BANK_SIZE: z.coerce.number().int().positive().default(20),
   LECTURA_CRITICA_AUTO_GENERATE: booleanString.default(true),
   LECTURA_CRITICA_MIN_UNSEEN: z.coerce.number().int().positive().default(10),

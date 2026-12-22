@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type {
+  AiProviderName,
   AiQuestionGeneratorPort,
   GeneratedQuantitativeBatch,
   GeneratedReadingBatch,
@@ -65,13 +66,14 @@ const SYSTEM_PROMPT = [
 ].join('\n');
 
 const QUANTITATIVE_SYSTEM_PROMPT = [
-  'Eres un diseñador experto de ítems de Razonamiento Cuantitativo para el examen Saber Pro (ICFES Colombia).',
-  'Recibirás una tabla de datos reales y una lista de SEMILLAS con cálculos YA VERIFICADOS en TypeScript.',
-  'Tu tarea es redactar enunciados claros, naturales y pedagógicos en español SIN ALTERAR los resultados matemáticos verificados.',
+  'Eres un diseñador experto de ítems de Razonamiento Cuantitativo para estudiantes de pregrado de ingeniería en el examen Saber Pro (ICFES Colombia).',
+  'Recibirás una tabla de datos reales (macroeconómicos, energéticos, climáticos o de operación de ingeniería) y una lista de SEMILLAS con cálculos YA VERIFICADOS en TypeScript.',
+  'Tu tarea es redactar enunciados claros, rigurosos y con contexto de ingeniería en español SIN ALTERAR los resultados matemáticos verificados.',
   'Reglas estrictas:',
   '- Conserva EXACTAMENTE el "seedId" y la "competencyName" de cada semilla.',
   '- En preguntas numéricas, la opción marcada con "isCorrect": true DEBE contener exactamente el valor verificado en "expectedAnswerDisplay".',
   '- Ningún distractor puede repetir el valor numérico de la respuesta correcta.',
+  '- Redacta en texto plano en español SIN asteriscos de negrita Markdown (**) ni etiquetas internas como (Serie #...).',
   '- Explica paso a paso en "generalExplanation" el procedimiento correcto y en cada distractor qué error típico representa.',
   'Responde ÚNICAMENTE con un objeto JSON válido con esta estructura exacta:',
   '{',
@@ -94,6 +96,8 @@ const QUANTITATIVE_SYSTEM_PROMPT = [
   '}',
 ].join('\n');
 
+const VALID_PROVIDERS: readonly AiProviderName[] = ['gemini', 'groq', 'openrouter'];
+
 @Injectable()
 export class AiGeneratorService implements AiQuestionGeneratorPort {
   private readonly logger = new Logger(AiGeneratorService.name);
@@ -103,7 +107,8 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
   isConfigured(): boolean {
     const geminiKey = this.configService.get<string>('GEMINI_API_KEY');
     const groqKey = this.configService.get<string>('GROQ_API_KEY');
-    return Boolean(geminiKey || groqKey);
+    const openRouterKey = this.configService.get<string>('OPENROUTER_API_KEY');
+    return Boolean(geminiKey || groqKey || openRouterKey);
   }
 
   async generateCriticalReadingQuestions(
@@ -151,44 +156,84 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
   }
 
   /**
-   * Ejecuta la generación intentando Gemini como proveedor primario y Groq como respaldo,
-   * incluyendo respaldo ante JSON malformado o errores de validación Zod.
+   * Resuelve el orden de intento de proveedores IA según `AI_PROVIDER_ORDER`
+   * (por defecto `gemini,groq,openrouter`), añadiendo cualquier proveedor omitido al final.
+   */
+  private resolveProviderOrder(): AiProviderName[] {
+    const rawOrder =
+      this.configService.get<string>('AI_PROVIDER_ORDER') ?? 'gemini,groq,openrouter';
+    const order: AiProviderName[] = [];
+
+    for (const entry of rawOrder.split(',')) {
+      const normalized = entry.trim().toLowerCase() as AiProviderName;
+      if (VALID_PROVIDERS.includes(normalized) && !order.includes(normalized)) {
+        order.push(normalized);
+      }
+    }
+
+    for (const fallback of VALID_PROVIDERS) {
+      if (!order.includes(fallback)) {
+        order.push(fallback);
+      }
+    }
+
+    return order;
+  }
+
+  /**
+   * Ejecuta la generación respetando el orden configurable de proveedores IA
+   * (Gemini, Groq y OpenRouter), incluyendo respaldo ante JSON malformado o errores Zod.
    */
   private async executeWithProviderFallback<T>(
     systemPrompt: string,
     userPrompt: string,
-    parseResult: (rawJson: string, provider: 'gemini' | 'groq') => T,
+    parseResult: (rawJson: string, provider: AiProviderName) => T,
   ): Promise<T> {
-    const geminiKey = this.configService.get<string>('GEMINI_API_KEY');
-    const groqKey = this.configService.get<string>('GROQ_API_KEY');
+    const keyByProvider: Record<AiProviderName, string | undefined> = {
+      gemini: this.configService.get<string>('GEMINI_API_KEY'),
+      groq: this.configService.get<string>('GROQ_API_KEY'),
+      openrouter: this.configService.get<string>('OPENROUTER_API_KEY'),
+    };
+    const labelByProvider: Record<AiProviderName, string> = {
+      gemini: 'Gemini',
+      groq: 'Groq',
+      openrouter: 'OpenRouter',
+    };
+
+    const order = this.resolveProviderOrder().filter((provider) => Boolean(keyByProvider[provider]));
     const errors: string[] = [];
 
-    if (geminiKey) {
-      try {
-        const rawJson = await this.callGemini(geminiKey, systemPrompt, userPrompt);
-        return parseResult(rawJson, 'gemini');
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        errors.push(`Gemini: ${message}`);
-        this.logger.warn(`Gemini generation failed, attempting Groq fallback: ${message}`);
-      }
-    }
+    for (let i = 0; i < order.length; i++) {
+      const provider = order[i]!;
+      const apiKey = keyByProvider[provider]!;
+      const nextProvider = order[i + 1];
 
-    if (groqKey) {
       try {
-        const rawJson = await this.callGroq(groqKey, systemPrompt, userPrompt);
-        return parseResult(rawJson, 'groq');
+        const rawJson =
+          provider === 'gemini'
+            ? await this.callGemini(apiKey, systemPrompt, userPrompt)
+            : provider === 'groq'
+              ? await this.callGroq(apiKey, systemPrompt, userPrompt)
+              : await this.callOpenRouter(apiKey, systemPrompt, userPrompt);
+
+        return parseResult(rawJson, provider);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        errors.push(`Groq: ${message}`);
-        this.logger.warn(`Groq generation failed: ${message}`);
+        errors.push(`${labelByProvider[provider]}: ${message}`);
+        if (nextProvider) {
+          this.logger.warn(
+            `${labelByProvider[provider]} generation failed, attempting ${labelByProvider[nextProvider]} fallback: ${message}`,
+          );
+        } else {
+          this.logger.warn(`${labelByProvider[provider]} generation failed: ${message}`);
+        }
       }
     }
 
     throw new Error(
       errors.length > 0
         ? `No AI provider succeeded (${errors.join(' | ')})`
-        : 'No AI provider is configured. Set GEMINI_API_KEY or GROQ_API_KEY.',
+        : 'No AI provider is configured. Set GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY.',
     );
   }
 
@@ -313,6 +358,49 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
     const text = data.choices?.[0]?.message?.content;
     if (!text) {
       throw new Error('Empty response text from Groq API');
+    }
+    return text;
+  }
+
+  private async callOpenRouter(
+    apiKey: string,
+    systemPrompt: string,
+    userPrompt: string,
+  ): Promise<string> {
+    const model =
+      this.configService.get<string>('OPENROUTER_MODEL') ??
+      'meta-llama/llama-3.3-70b-instruct:free';
+    const url = 'https://openrouter.ai/api/v1/chat/completions';
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+        'HTTP-Referer': 'http://localhost:4200',
+        'X-Title': 'Saber Pro Simulator',
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.6,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+      }),
+      signal: AbortSignal.timeout(20_000),
+    });
+
+    if (!response.ok) {
+      const detail = await this.readErrorSnippet(response);
+      throw new Error(`HTTP ${response.status} from OpenRouter API${detail}`);
+    }
+
+    const data = (await response.json()) as GroqResponse;
+    const text = data.choices?.[0]?.message?.content;
+    if (!text) {
+      throw new Error('Empty response text from OpenRouter API');
     }
     return text;
   }

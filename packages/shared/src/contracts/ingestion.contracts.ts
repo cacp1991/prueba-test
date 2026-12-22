@@ -8,7 +8,8 @@ export type PublicSourceName =
   | 'openalex'
   | 'gutendex'
   | 'worldbank'
-  | 'datosgov';
+  | 'datosgov'
+  | 'openmeteo';
 
 export interface ImportQuestionOptionDto {
   label: string;

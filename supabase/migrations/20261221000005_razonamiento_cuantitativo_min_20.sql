@@ -38,7 +38,7 @@ begin
     insert into public.questions (module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip, origin, fingerprint)
     values (
       v_rc, v_comp_interp, v_stim_id, 'single_choice', 'low',
-      'En el año 2024, ¿qué porcentaje de la generación eléctrica total correspondió conjuntamente a las fuentes **solar y eólica**?',
+      'En el año 2024, ¿qué porcentaje de la generación eléctrica total correspondió conjuntamente a las fuentes solar y eólica?',
       'En 2024, Solar (120 GWh) + Eólica (130 GWh) = 250 GWh sobre un total de 1.000 GWh. Por lo tanto, (250 / 1.000) × 100 = 25 %.',
       'Suma primero las categorías solicitadas antes de dividir entre el total de la fila correspondiente.',
       'curated', 'seed-rc-005'
@@ -53,7 +53,7 @@ begin
     insert into public.questions (module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip, origin, fingerprint)
     values (
       v_rc, v_comp_form, v_stim_id, 'single_choice', 'medium',
-      'Entre 2021 y 2024, ¿cuál fue el aumento porcentual en la generación de energía **solar**?',
+      'Entre 2021 y 2024, ¿cuál fue el aumento porcentual en la generación de energía solar?',
       'La energía solar pasó de 40 GWh en 2021 a 120 GWh en 2024. Variación porcentual = ((120 − 40) / 40) × 100 = (80 / 40) × 100 = 200 %.',
       'Recuerda dividir la diferencia (Final − Inicial) entre el valor inicial, nunca entre el final.',
       'curated', 'seed-rc-006'
@@ -68,7 +68,7 @@ begin
     insert into public.questions (module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip, origin, fingerprint)
     values (
       v_rc, v_comp_form, v_stim_id, 'single_choice', 'medium',
-      'Entre 2021 y 2024, la generación total creció un **25 %** (de 800 a 1.000 GWh). Si mantiene exactamente esa misma tasa porcentual de crecimiento trienal entre 2024 y 2027, ¿cuál será la generación total en 2027?',
+      'Entre 2021 y 2024, la generación total creció un 25 % (de 800 a 1.000 GWh). Si mantiene exactamente esa misma tasa porcentual de crecimiento trienal entre 2024 y 2027, ¿cuál será la generación total en 2027?',
       'Aplicar un crecimiento del 25 % sobre la nueva base (1.000 GWh) equivale a multiplicar por 1,25: 1.000 × 1,25 = 1.250 GWh.',
       'Una tasa porcentual constante se proyecta multiplicando por (1 + tasa), no sumando la diferencia absoluta anterior.',
       'curated', 'seed-rc-007'
@@ -83,7 +83,7 @@ begin
     insert into public.questions (module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip, origin, fingerprint)
     values (
       v_rc, v_comp_arg, v_stim_id, 'single_choice', 'high',
-      'Un analista afirma que la **participación porcentual** de la fuente hidroeléctrica aumentó entre 2021 y 2024 porque su producción pasó de 500 a 550 GWh. Esta afirmación es:',
+      'Un analista afirma que la participación porcentual de la fuente hidroeléctrica aumentó entre 2021 y 2024 porque su producción pasó de 500 a 550 GWh. Esta afirmación es:',
       'Aunque el valor absoluto subió de 500 a 550 GWh, su participación respecto al total bajó de 500/800 = 62,5 % en 2021 a 550/1.000 = 55,0 % en 2024.',
       'Un crecimiento absoluto no garantiza mayor participación porcentual cuando el total crece más rápido.',
       'curated', 'seed-rc-008'
@@ -113,7 +113,7 @@ begin
     insert into public.questions (module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip, origin, fingerprint)
     values (
       v_rc, v_comp_interp, v_stim_id, 'single_choice', 'low',
-      '¿Cuál facultad presenta la **mayor proporción** de estudiantes becados respecto a su propio número de matriculados?',
+      '¿Cuál facultad presenta la mayor proporción de estudiantes becados respecto a su propio número de matriculados?',
       'Ingeniería: 80/400 = 20 %. Ciencias: 60/200 = 30 %. Salud: 90/250 = 36 %. Humanidades: 70/150 ≈ 46,7 %. Humanidades tiene la mayor proporción.',
       'No confundas la cantidad absoluta más grande con la mayor tasa o proporción.',
       'curated', 'seed-rc-009'
@@ -128,7 +128,7 @@ begin
     insert into public.questions (module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip, origin, fingerprint)
     values (
       v_rc, v_comp_form, v_stim_id, 'single_choice', 'high',
-      '¿Cuál es el **promedio académico ponderado** de los 1.000 estudiantes de las cuatro facultades?',
+      '¿Cuál es el promedio académico ponderado de los 1.000 estudiantes de las cuatro facultades?',
       'Suma ponderada = (400×3,4) + (200×4,4) + (250×4,0) + (150×4,2) = 1.360 + 880 + 1.000 + 630 = 3.870. Dividiendo entre 1.000 estudiantes se obtiene 3,87.',
       'Cuando los grupos tienen tamaños distintos, multiplica cada promedio por el tamaño de su grupo antes de dividir por el total.',
       'curated', 'seed-rc-010'
@@ -158,7 +158,7 @@ begin
     insert into public.questions (module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip, origin, fingerprint)
     values (
       v_rc, v_comp_arg, v_stim_id, 'single_choice', 'high',
-      'Un directivo sostiene que **Ingeniería** es la facultad con mayor inversión por estudiante porque tiene el presupuesto más alto (1.200 millones). Esta conclusión es:',
+      'Un directivo sostiene que Ingeniería es la facultad con mayor inversión por estudiante porque tiene el presupuesto más alto (1.200 millones). Esta conclusión es:',
       'Presupuesto por estudiante: Ingeniería = 1.200/400 = 3,0M; Ciencias = 800/200 = 4,0M; Salud = 1.000/250 = 4,0M; Humanidades = 450/150 = 3,0M. Ciencias y Salud superan a Ingeniería.',
       'Siempre transforma montos totales en tasas por unidad (per cápita) antes de comparar eficiencia o inversión.',
       'curated', 'seed-rc-012'
@@ -188,7 +188,7 @@ begin
     insert into public.questions (module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip, origin, fingerprint)
     values (
       v_rc, v_comp_interp, v_stim_id, 'single_choice', 'low',
-      '¿Cuál es el valor total de la **nómina mensual** de los 14 empleados de la empresa?',
+      '¿Cuál es el valor total de la nómina mensual de los 14 empleados de la empresa?',
       'Nómina = (6 × 2,0) + (4 × 3,5) + (3 × 6,0) + (1 × 24,0) = 12,0 + 14,0 + 18,0 + 24,0 = 68,0 millones COP.',
       'Multiplica el salario de cada cargo por la cantidad de empleados antes de sumar.',
       'curated', 'seed-rc-013'
@@ -203,7 +203,7 @@ begin
     insert into public.questions (module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip, origin, fingerprint)
     values (
       v_rc, v_comp_form, v_stim_id, 'single_choice', 'medium',
-      '¿Cuál es la **mediana salarial** mensual de los 14 empleados?',
+      '¿Cuál es la mediana salarial mensual de los 14 empleados?',
       'Al ordenar los 14 salarios de menor a mayor, las posiciones 1–6 valen 2,0 y las posiciones 7–10 valen 3,5. Como n = 14 es par, la mediana es el promedio de las posiciones 7 y 8: (3,5 + 3,5) / 2 = 3,5 millones.',
       'En tablas de frecuencia, usa frecuencias acumuladas para ubicar las posiciones centrales.',
       'curated', 'seed-rc-014'
@@ -218,7 +218,7 @@ begin
     insert into public.questions (module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip, origin, fingerprint)
     values (
       v_rc, v_comp_form, v_stim_id, 'single_choice', 'medium',
-      'La empresa decide aumentar en **10 %** únicamente el salario de los **auxiliares operativos y analistas**. ¿En cuánto aumenta la nómina mensual total?',
+      'La empresa decide aumentar en 10 % únicamente el salario de los auxiliares operativos y analistas. ¿En cuánto aumenta la nómina mensual total?',
       'Subtotal actual de auxiliares (6 × 2,0 = 12,0) + analistas (4 × 3,5 = 14,0) = 26,0 millones. El 10 % de 26,0 millones es 2,6 millones.',
       'Aplica el porcentaje únicamente sobre el subgrupo afectado por la medida.',
       'curated', 'seed-rc-015'
@@ -233,7 +233,7 @@ begin
     insert into public.questions (module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip, origin, fingerprint)
     values (
       v_rc, v_comp_arg, v_stim_id, 'single_choice', 'high',
-      'La media salarial es de **4,86 millones** (68 / 14). Si se quiere comunicar el salario típico que recibe la mayoría de empleados, ¿por qué la **mediana (3,5 millones)** resulta más representativa que la media?',
+      'La media salarial es de 4,86 millones (68 / 14). Si se quiere comunicar el salario típico que recibe la mayoría de empleados, ¿por qué la mediana (3,5 millones) resulta más representativa que la media?',
       'El salario del gerente (24,0 millones) es un valor atípico extremo que eleva artificialmente la media; de hecho, 10 de los 14 empleados (71,4 %) ganan menos de 4,86 millones.',
       'En distribuciones con valores extremos (como salarios o precios de vivienda), la mediana es más robusta que la media.',
       'curated', 'seed-rc-016'
@@ -263,7 +263,7 @@ begin
     insert into public.questions (module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip, origin, fingerprint)
     values (
       v_rc, v_comp_interp, v_stim_id, 'single_choice', 'low',
-      'Si se selecciona una unidad al azar de **todo el lote**, ¿cuál es la probabilidad de que provenga de la planta **Sur y esté aprobada**?',
+      'Si se selecciona una unidad al azar de todo el lote, ¿cuál es la probabilidad de que provenga de la planta Sur y esté aprobada?',
       'Hay 180 unidades aprobadas de la planta Sur sobre un total general de 500 unidades. P(Sur ∩ Aprobado) = 180 / 500 = 0,36 = 36 %.',
       'En probabilidades conjuntas ("y"), el denominador es siempre el gran total de la tabla.',
       'curated', 'seed-rc-017'
@@ -278,7 +278,7 @@ begin
     insert into public.questions (module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip, origin, fingerprint)
     values (
       v_rc, v_comp_form, v_stim_id, 'single_choice', 'high',
-      'Se selecciona al azar una unidad y se comprueba que **tiene defecto**. ¿Cuál es la probabilidad de que haya sido fabricada en la planta **Norte**?',
+      'Se selecciona al azar una unidad y se comprueba que tiene defecto. ¿Cuál es la probabilidad de que haya sido fabricada en la planta Norte?',
       'Es una probabilidad condicional: se restringe el espacio muestral a las 50 unidades con defecto. De ellas, 30 provienen de Norte: P(Norte | Defecto) = 30 / 50 = 60 %.',
       'En probabilidades condicionales ("sabiendo que..." o "dado que..."), el denominador es únicamente el total de la condición.',
       'curated', 'seed-rc-018'
@@ -293,7 +293,7 @@ begin
     insert into public.questions (module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip, origin, fingerprint)
     values (
       v_rc, v_comp_arg, v_stim_id, 'single_choice', 'high',
-      'Un supervisor concluye que la planta **Norte tiene peor calidad** que la planta Sur porque registró 30 unidades con defecto frente a 20 en Sur. Esta conclusión es:',
+      'Un supervisor concluye que la planta Norte tiene peor calidad que la planta Sur porque registró 30 unidades con defecto frente a 20 en Sur. Esta conclusión es:',
       'Al calcular las tasas relativas se obtiene: Norte = 30 / 300 = 10 % y Sur = 20 / 200 = 10 %. Ambas plantas presentan exactamente el mismo desempeño de calidad.',
       'Nunca compares frecuencias absolutas entre grupos de distinto tamaño; calcula siempre tasas porcentuales.',
       'curated', 'seed-rc-019'
@@ -308,7 +308,7 @@ begin
     insert into public.questions (module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip, origin, fingerprint)
     values (
       v_rc, v_comp_form, v_stim_id, 'single_choice', 'medium',
-      'Cada unidad con defecto genera un costo de reproceso de **$400.000**. Si un plan de mejora reduce los defectos de la planta **Norte en un 40 %**, ¿cuánto dinero ahorraría la empresa en reproceso en un lote similar?',
+      'Cada unidad con defecto genera un costo de reproceso de $400.000. Si un plan de mejora reduce los defectos de la planta Norte en un 40 %, ¿cuánto dinero ahorraría la empresa en reproceso en un lote similar?',
       'Reducción en Norte = 30 × 0,40 = 12 unidades defectuosas menos. Ahorro = 12 × $400.000 = $4.800.000.',
       'Primero halla el número de unidades ahorradas y luego multiplícalo por el costo unitario.',
       'curated', 'seed-rc-020'

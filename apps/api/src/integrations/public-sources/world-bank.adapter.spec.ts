@@ -40,8 +40,8 @@ describe('WorldBankSourceAdapter', () => {
     vi.restoreAllMocks();
   });
 
-  it('parses World Bank tuple responses and builds deterministic verified questions without AI', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(
+  it('parses World Bank tuple responses using mrnev=5 and builds verified questions without AI', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(
       async (input) => new Response(JSON.stringify(buildMockPayload(input)), { status: 200 }),
     );
 
@@ -55,6 +55,9 @@ describe('WorldBankSourceAdapter', () => {
     const adapter = new WorldBankSourceAdapter(createConfig(), aiMock);
     const batch = await adapter.fetchBatch('razonamiento-cuantitativo', 1);
 
+    const calledUrl = typeof fetchMock.mock.calls[0]?.[0] === 'string' ? fetchMock.mock.calls[0][0] : '';
+    expect(calledUrl).toContain('mrnev=5');
+    expect(calledUrl).not.toContain('2015:2024');
     expect(batch.source).toBe('worldbank');
     expect(batch.stimuli).toHaveLength(1);
     expect(batch.stimuli[0]?.contentType).toBe('table');

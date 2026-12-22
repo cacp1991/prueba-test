@@ -32,16 +32,23 @@ describe('ParametricQuestionGenerator', () => {
     }
   });
 
-  it('generates quantitative batches containing verified table stimuli and linked questions', () => {
-    const batch = generator.generateBatchForModule('razonamiento-cuantitativo', 4);
-    expect(batch.stimuli.length).toBeGreaterThanOrEqual(1);
-    expect(batch.stimuli[0]?.contentType).toBe('table');
-    expect(batch.questions).toHaveLength(4);
+  it('generates diverse engineering quantitative batches covering all 3 competencies without markdown asterisks', () => {
+    const batch = generator.generateBatchForModule('razonamiento-cuantitativo', 10);
+    expect(batch.stimuli.length).toBeGreaterThanOrEqual(2);
+    expect(batch.stimuli.every((s) => s.contentType === 'table')).toBe(true);
+    expect(batch.questions).toHaveLength(10);
 
     const fingerprints = new Set(batch.questions.map((q) => q.fingerprint));
-    expect(fingerprints.size).toBe(4);
+    expect(fingerprints.size).toBe(10);
+
+    const competencies = new Set(batch.questions.map((q) => q.competencyName));
+    expect(competencies.has('Interpretación y representación')).toBe(true);
+    expect(competencies.has('Formulación y ejecución')).toBe(true);
+    expect(competencies.has('Argumentación cuantitativa')).toBe(true);
+
     for (const q of batch.questions) {
       expect(q.options.filter((o) => o.isCorrect)).toHaveLength(1);
+      expect(q.promptMarkdown).not.toContain('**');
     }
   });
 });

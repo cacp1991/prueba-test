@@ -40,7 +40,7 @@ export interface QuantitativeDatasetInput {
   sourceCitation: string;
   sourceUrl?: string;
   license: string;
-  sourceTag: 'worldbank' | 'datosgov' | 'parametric';
+  sourceTag: 'worldbank' | 'datosgov' | 'openmeteo' | 'parametric';
   /** Número de decimales recomendados al mostrar los valores de la tabla (por defecto 1). */
   valueDecimals?: number;
 }
@@ -91,6 +91,20 @@ const OPTION_LABELS = ['A', 'B', 'C', 'D'] as const;
 
 const SAFE_FORMULA_PATTERN = /^[0-9a-zA-Z_+\-*/^().,\s]+$/;
 const BLOCKED_FORMULA_TOKENS = /\b(constructor|prototype|__proto__|import|createUnit|evaluate|parse|simplify|derivative|format|range|matrix|ones|zeros)\b/i;
+
+/**
+ * Limpia marcadores visuales innecesarios para presentación en UI y PDF:
+ * - Elimina sufijos internos como `(Serie #393)`.
+ * - Desenvuelve negritas Markdown literales (`**texto**` / `__texto__`).
+ */
+export function sanitizeDisplayText(text: string): string {
+  return text
+    .replace(/\s*\(Serie\s*#\d+\)/gi, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
 
 /**
  * Redondea un número a una cantidad fija de decimales usando `Decimal` (ROUND_HALF_UP)
@@ -421,7 +435,7 @@ function buildShareSeed(dataset: QuantitativeDatasetInput): VerifiedQuantitative
     expectedAnswerDisplay: ansFmt,
     expectedNumericValue: correctShare,
     tolerance: 0.2,
-    promptMarkdown: `De acuerdo con la tabla **${dataset.title}**, ¿qué porcentaje aproximado representa el registro **${targetRow.label}** (${targetFmt}${formatUnit(dataset.unit)}) respecto a la suma total de la tabla?`,
+    promptMarkdown: `De acuerdo con la tabla "${dataset.title}", ¿qué porcentaje aproximado representa el registro ${targetRow.label} (${targetFmt}${formatUnit(dataset.unit)}) respecto a la suma total de la tabla?`,
     generalExplanation: `La suma total de los ${rows.length} registros es ${totalFmt}${formatUnit(dataset.unit)}. Al dividir ${targetFmt} entre ${totalFmt} y multiplicar por 100 se obtiene aproximadamente ${ansFmt}.`,
     studyTip:
       'Para hallar una participación porcentual, suma primero toda la columna de referencia y divide la parte entre el total.',
@@ -495,7 +509,7 @@ function buildChangeOrAverageSeed(dataset: QuantitativeDatasetInput): VerifiedQu
       expectedAnswerDisplay: ansFmt,
       expectedNumericValue: pctChange,
       tolerance: 0.2,
-      promptMarkdown: `Al comparar el registro **${first.label}** con el registro **${last.label}** en la tabla **${dataset.title}**, ¿cuál es la variación porcentual (${signLabel}) con respecto a **${first.label}**?`,
+      promptMarkdown: `Al comparar el registro ${first.label} con el registro ${last.label} en la tabla "${dataset.title}", ¿cuál es la variación porcentual (${signLabel}) con respecto a ${first.label}?`,
       generalExplanation: `Variación porcentual = ((${formatSpanishNumber(last.value, decimals)} − ${formatSpanishNumber(first.value, decimals)}) / ${formatSpanishNumber(first.value, decimals)}) × 100 = (${formatSpanishNumber(absDiff, decimals)} / ${formatSpanishNumber(first.value, decimals)}) × 100 ≈ ${ansFmt}.`,
       studyTip:
         'En variaciones porcentuales divide siempre la diferencia (Final − Inicial) entre el valor inicial de referencia.',
@@ -561,7 +575,7 @@ function buildChangeOrAverageSeed(dataset: QuantitativeDatasetInput): VerifiedQu
     expectedAnswerDisplay: ansFmt,
     expectedNumericValue: avg,
     tolerance: 0.2,
-    promptMarkdown: `¿Cuál es el promedio aritmético de **${dataset.valueColumn}** considerando todos los registros de la tabla **${dataset.title}**?`,
+    promptMarkdown: `¿Cuál es el promedio aritmético de ${dataset.valueColumn} considerando todos los registros de la tabla "${dataset.title}"?`,
     generalExplanation: `Promedio = Suma total / Número de registros = ${formatSpanishNumber(total, decimals)} / ${rows.length} ≈ ${ansFmt}.`,
     studyTip: 'No confundas el promedio aritmético con la mediana ni con el punto medio (mín + máx) / 2.',
     stepByStep: [
@@ -657,7 +671,7 @@ function buildArgumentationSeed(dataset: QuantitativeDatasetInput): VerifiedQuan
     expectedAnswerDisplay: correctContent,
     expectedNumericValue: null,
     tolerance: 0,
-    promptMarkdown: `${claim} Con base en **${dataset.title}**, esta afirmación es:`,
+    promptMarkdown: `${claim} Con base en "${dataset.title}", esta afirmación es:`,
     generalExplanation: `Al calcular cada variación porcentual consecutiva ((valor actual − anterior) / anterior × 100) se obtiene: ${ratesSummary}. Por lo tanto, la afirmación es ${ratesAreConstant ? 'verdadera' : 'falsa'}.`,
     studyTip:
       'Nunca asumas que una serie varía a tasa porcentual constante solo por observar cambios parecidos; comprueba al menos dos intervalos.',
@@ -671,17 +685,299 @@ function buildArgumentationSeed(dataset: QuantitativeDatasetInput): VerifiedQuan
   };
 }
 
+/** Construye una semilla de brecha relativa entre el valor máximo y mínimo (`Interpretación y representación`). */
+function buildRangeGapSeed(dataset: QuantitativeDatasetInput): VerifiedQuantitativeSeed {
+  const rows = dataset.rows;
+  const decimals = dataset.valueDecimals ?? inferDecimals(rows);
+  let minRow = rows[0]!;
+  let maxRow = rows[0]!;
+  for (const row of rows) {
+    if (row.value < minRow.value) minRow = row;
+    if (row.value > maxRow.value) maxRow = row;
+  }
+
+  if (minRow.value <= 0 || Math.abs(maxRow.value - minRow.value) < 0.01) {
+    return buildShareSeed(dataset);
+  }
+
+  const gapDec = new Decimal(maxRow.value).minus(minRow.value);
+  const gapPct = roundTo(decimalPercentage(gapDec, minRow.value), 1);
+  const wrongBaseMax = roundTo(decimalPercentage(gapDec, maxRow.value), 1);
+  const wrongRatio = roundTo(decimalPercentage(maxRow.value, minRow.value), 1);
+  const ansFmt = `${formatSpanishNumber(gapPct, 1)} %`;
+
+  const distractors = buildUniqueDistractors(
+    gapPct,
+    [
+      {
+        value: wrongBaseMax,
+        explanation: `Divide la brecha entre el máximo (${maxRow.label}) en lugar de usar el mínimo (${minRow.label}) como base.`,
+      },
+      {
+        value: wrongRatio,
+        explanation: `Calcula la razón total (${maxRow.label} / ${minRow.label}) × 100 sin descontar el 100 % de referencia.`,
+      },
+      {
+        value: gapPct + 14.5,
+        explanation: 'Aproxima erróneamente la diferencia relativa sin dividir por el valor mínimo exacto.',
+      },
+    ],
+    6.0,
+  );
+
+  const options: VerifiedQuantitativeOption[] = [
+    {
+      label: 'A',
+      contentMarkdown: ansFmt,
+      numericValue: gapPct,
+      isCorrect: true,
+      explanation: `Correcta: ((${formatSpanishNumber(maxRow.value, decimals)} − ${formatSpanishNumber(minRow.value, decimals)}) / ${formatSpanishNumber(minRow.value, decimals)}) × 100 ≈ ${ansFmt}.`,
+    },
+    ...distractors.map((d, idx) => ({
+      label: OPTION_LABELS[idx + 1]!,
+      contentMarkdown: `${formatSpanishNumber(d.value, 1)} %`,
+      numericValue: d.value,
+      isCorrect: false,
+      explanation: d.explanation,
+    })),
+  ];
+
+  return {
+    seedId: 'seed-range-gap',
+    competencyName: 'Interpretación y representación',
+    difficulty: 'low',
+    expectedAnswerDisplay: ansFmt,
+    expectedNumericValue: gapPct,
+    tolerance: 0.2,
+    promptMarkdown: `En la tabla "${dataset.title}", ¿en qué porcentaje supera el valor máximo (${maxRow.label}: ${formatSpanishNumber(maxRow.value, decimals)}${formatUnit(dataset.unit)}) al valor mínimo (${minRow.label}: ${formatSpanishNumber(minRow.value, decimals)}${formatUnit(dataset.unit)})?`,
+    generalExplanation: `La brecha absoluta es ${formatSpanishNumber(gapDec.toNumber(), decimals)}${formatUnit(dataset.unit)}. Al dividirla entre el valor mínimo (${formatSpanishNumber(minRow.value, decimals)}) y multiplicar por 100 se obtiene ${ansFmt}.`,
+    studyTip: 'Cuando pregunten cuánto supera A a B en porcentaje, la base del denominador siempre es B.',
+    stepByStep: [
+      `Identificar el valor máximo (${formatSpanishNumber(maxRow.value, decimals)}) y el mínimo (${formatSpanishNumber(minRow.value, decimals)}).`,
+      `Restar máximo − mínimo = ${formatSpanishNumber(gapDec.toNumber(), decimals)}.`,
+      `Dividir entre el mínimo y multiplicar por 100: ${ansFmt}.`,
+    ],
+    options,
+    fingerprintSeed: `gap-${minRow.label}-${maxRow.label}-${gapPct}`,
+  };
+}
+
+/** Construye una semilla de proyección lineal con `simple-statistics` (`Formulación y ejecución`). */
+function buildLinearProjectionSeed(dataset: QuantitativeDatasetInput): VerifiedQuantitativeSeed {
+  const rows = dataset.rows;
+  const decimals = dataset.valueDecimals ?? inferDecimals(rows);
+  const values = rows.map((r) => r.value);
+  const projected = projectNextLinearValue(values, 1);
+
+  if (projected === null || projected <= 0) {
+    return buildChangeOrAverageSeed(dataset);
+  }
+
+  const last = rows[rows.length - 1]!;
+  const prev = rows[rows.length - 2]!;
+  const lastStep = new Decimal(last.value).minus(prev.value);
+  if (lastStep.isZero()) {
+    return buildChangeOrAverageSeed(dataset);
+  }
+
+  const naiveRepeat = roundTo(new Decimal(last.value).plus(lastStep).toNumber(), 1);
+  const stats = computeSeriesStatistics(values);
+  const ansFmt = `${formatSpanishNumber(projected, 1)}${formatUnit(dataset.unit)}`;
+
+  const distractors = buildUniqueDistractors(
+    projected,
+    [
+      {
+        value: naiveRepeat,
+        explanation: 'Proyecta repitiendo únicamente la última diferencia sin ajustar la recta de tendencia sobre todos los datos.',
+      },
+      {
+        value: stats.mean,
+        explanation: 'Confunde la proyección lineal futura con el promedio histórico de la serie.',
+      },
+      {
+        value: projected + Math.max(2, roundTo(Math.abs(projected) * 0.12, 1)),
+        explanation: 'Sobrestima la pendiente lineal acumulada de la serie.',
+      },
+    ],
+    Math.max(2, roundTo(Math.abs(projected) * 0.08, 1)),
+  );
+
+  const options: VerifiedQuantitativeOption[] = [
+    {
+      label: 'A',
+      contentMarkdown: ansFmt,
+      numericValue: projected,
+      isCorrect: true,
+      explanation: `Correcta: al ajustar la regresión lineal por mínimos cuadrados sobre los ${rows.length} registros se proyecta aproximadamente ${ansFmt}.`,
+    },
+    ...distractors.map((d, idx) => ({
+      label: OPTION_LABELS[idx + 1]!,
+      contentMarkdown: `${formatSpanishNumber(d.value, 1)}${formatUnit(dataset.unit)}`,
+      numericValue: d.value,
+      isCorrect: false,
+      explanation: d.explanation,
+    })),
+  ];
+
+  return {
+    seedId: 'seed-linear-proj',
+    competencyName: 'Formulación y ejecución',
+    difficulty: 'medium',
+    expectedAnswerDisplay: ansFmt,
+    expectedNumericValue: projected,
+    tolerance: Math.max(0.5, roundTo(Math.abs(projected) * 0.02, 2)),
+    promptMarkdown: `Un ingeniero ajusta un modelo de regresión lineal simple sobre los ${rows.length} registros de "${dataset.title}" (ubicados en posiciones consecutivas 0, 1, ..., ${rows.length - 1}). ¿Cuál es el valor proyectado más cercano para la siguiente posición (${rows.length})?`,
+    generalExplanation: `Usando mínimos cuadrados sobre los ${rows.length} valores (${values.map((v) => formatSpanishNumber(v, decimals)).join(', ')}), el siguiente punto estimado sobre la recta de tendencia es aproximadamente ${ansFmt}.`,
+    studyTip: 'La regresión lineal considera toda la serie para estimar la pendiente, no solo el último cambio.',
+    stepByStep: [
+      `Asociar cada registro a un índice consecutivo x = 0, 1, ..., ${rows.length - 1}.`,
+      'Calcular la pendiente y el intercepto de la recta de mínimos cuadrados.',
+      `Evaluar la recta en x = ${rows.length}: ${ansFmt}.`,
+    ],
+    options,
+    fingerprintSeed: `proj-${rows.length}-${projected}`,
+  };
+}
+
+/** Construye una semilla de promedio aritmético exacto (`Formulación y ejecución`). */
+function buildMeanThresholdSeed(dataset: QuantitativeDatasetInput): VerifiedQuantitativeSeed {
+  const rows = dataset.rows;
+  const decimals = dataset.valueDecimals ?? inferDecimals(rows);
+  const values = rows.map((r) => r.value);
+  const stats = computeSeriesStatistics(values);
+  const midRange = roundTo((stats.min + stats.max) / 2, 1);
+  const ansFmt = `${formatSpanishNumber(stats.mean, 1)}${formatUnit(dataset.unit)}`;
+
+  const distractors = buildUniqueDistractors(
+    stats.mean,
+    [
+      {
+        value: stats.median,
+        explanation: 'Corresponde a la mediana de los registros ordenados, no al promedio aritmético.',
+      },
+      {
+        value: midRange,
+        explanation: 'Promedia únicamente el valor mínimo y el máximo ignorando los registros intermedios.',
+      },
+      {
+        value: stats.mean + Math.max(2, roundTo(Math.abs(stats.mean) * 0.14, 1)),
+        explanation: 'Divide erróneamente la suma total entre un número menor de observaciones.',
+      },
+    ],
+    Math.max(2, roundTo(Math.abs(stats.mean) * 0.1, 1)),
+  );
+
+  const options: VerifiedQuantitativeOption[] = [
+    {
+      label: 'A',
+      contentMarkdown: ansFmt,
+      numericValue: stats.mean,
+      isCorrect: true,
+      explanation: `Correcta: ${formatSpanishNumber(stats.total, decimals)} / ${rows.length} ≈ ${ansFmt}.`,
+    },
+    ...distractors.map((d, idx) => ({
+      label: OPTION_LABELS[idx + 1]!,
+      contentMarkdown: `${formatSpanishNumber(d.value, 1)}${formatUnit(dataset.unit)}`,
+      numericValue: d.value,
+      isCorrect: false,
+      explanation: d.explanation,
+    })),
+  ];
+
+  return {
+    seedId: 'seed-mean-value',
+    competencyName: 'Formulación y ejecución',
+    difficulty: 'medium',
+    expectedAnswerDisplay: ansFmt,
+    expectedNumericValue: roundTo(stats.mean, 1),
+    tolerance: 0.2,
+    promptMarkdown: `Para dimensionar capacidad en el siguiente periodo, ¿cuál es el promedio aritmético de ${dataset.valueColumn} en la tabla "${dataset.title}"?`,
+    generalExplanation: `Promedio = Suma total / Número de registros = ${formatSpanishNumber(stats.total, decimals)} / ${rows.length} ≈ ${ansFmt}.`,
+    studyTip: 'Verifica que el promedio siempre quede entre el valor mínimo y el máximo de la tabla.',
+    stepByStep: [
+      `Sumar los ${rows.length} registros: ${formatSpanishNumber(stats.total, decimals)}.`,
+      `Dividir entre ${rows.length}: ${ansFmt}.`,
+    ],
+    options,
+    fingerprintSeed: `mean-${rows.length}-${stats.mean}`,
+  };
+}
+
+/** Construye una semilla argumentativa comparando media y mediana (`Argumentación cuantitativa`). */
+function buildMeanVsMedianArgumentSeed(dataset: QuantitativeDatasetInput): VerifiedQuantitativeSeed {
+  const rows = dataset.rows;
+  const stats = computeSeriesStatistics(rows.map((r) => r.value));
+  const diff = roundTo(stats.mean - stats.median, 2);
+
+  if (Math.abs(diff) < 0.05) {
+    return buildArgumentationSeed(dataset);
+  }
+
+  const meanHigher = diff > 0;
+  const directionWord = meanHigher ? 'superior' : 'inferior';
+  const correctContent = `Falsa, porque la media (${formatSpanishNumber(stats.mean, 1)}) es ${directionWord} a la mediana (${formatSpanishNumber(stats.median, 1)}) debido a la asimetría de los datos.`;
+
+  const options: VerifiedQuantitativeOption[] = [
+    {
+      label: 'A',
+      contentMarkdown: correctContent,
+      isCorrect: true,
+      explanation: `Correcta: media = ${formatSpanishNumber(stats.mean, 1)}${formatUnit(dataset.unit)} y mediana = ${formatSpanishNumber(stats.median, 1)}${formatUnit(dataset.unit)}.`,
+    },
+    {
+      label: 'B',
+      contentMarkdown: 'Verdadera, porque la media y la mediana coinciden en cualquier conjunto de datos cuantitativos.',
+      isCorrect: false,
+      explanation: 'Solo coinciden en distribuciones simétricas; ante valores extremos se separan.',
+    },
+    {
+      label: 'C',
+      contentMarkdown: `Falsa, porque la mediana (${formatSpanishNumber(stats.median, 1)}) siempre supera al valor máximo de la tabla.`,
+      isCorrect: false,
+      explanation: 'La mediana es un valor central y nunca puede superar al máximo.',
+    },
+    {
+      label: 'D',
+      contentMarkdown: 'Indeterminable, porque no es posible calcular la mediana cuando hay datos continuos.',
+      isCorrect: false,
+      explanation: 'La mediana siempre puede calcularse ordenando los valores numéricos de menor a mayor.',
+    },
+  ];
+
+  return {
+    seedId: 'seed-mean-median-arg',
+    competencyName: 'Argumentación cuantitativa',
+    difficulty: 'high',
+    expectedAnswerDisplay: correctContent,
+    expectedNumericValue: null,
+    tolerance: 0,
+    promptMarkdown: `Un reporte técnico afirma que en "${dataset.title}" la media aritmética y la mediana tienen exactamente el mismo valor. Esta afirmación es:`,
+    generalExplanation: `Al ordenar los ${rows.length} valores se obtiene media = ${formatSpanishNumber(stats.mean, 1)}${formatUnit(dataset.unit)} y mediana = ${formatSpanishNumber(stats.median, 1)}${formatUnit(dataset.unit)}. Como difieren en ${formatSpanishNumber(Math.abs(diff), 1)}${formatUnit(dataset.unit)}, la afirmación es falsa.`,
+    studyTip: 'La media se desplaza hacia los valores extremos; la mediana resiste mejor la asimetría.',
+    stepByStep: [
+      `Calcular la media: ${formatSpanishNumber(stats.total, 1)} / ${rows.length} = ${formatSpanishNumber(stats.mean, 1)}.`,
+      `Ordenar los datos y hallar la mediana: ${formatSpanishNumber(stats.median, 1)}.`,
+      `Comparar ambas medidas: diferencia = ${formatSpanishNumber(Math.abs(diff), 1)}.`,
+    ],
+    options,
+    fingerprintSeed: `mm-arg-${stats.mean}-${stats.median}`,
+  };
+}
+
 /**
  * Construye hasta 3 semillas matemáticamente verificadas a partir de un dataset tabular
  * (una por cada competencia Saber Pro de Razonamiento Cuantitativo).
+ * Con `randomizeVariant: true` rota entre 7 moldes distintos de ingeniería para evitar repetición.
  */
 export function buildVerifiedSeedsFromSeries(
   dataset: QuantitativeDatasetInput,
+  options: { randomizeVariant?: boolean } = {},
 ): VerifiedQuantitativeSeed[] {
   const validRows = dataset.rows.filter(
     (row) => row.label.trim().length > 0 && Number.isFinite(row.value) && row.value >= 0,
   );
-  const total = validRows.reduce((acc, r) => acc + r.value, 0);
+  const total = decimalSum(validRows.map((r) => r.value)).toNumber();
 
   if (validRows.length < 4 || total <= 0) {
     return [];
@@ -692,10 +988,26 @@ export function buildVerifiedSeedsFromSeries(
     rows: validRows,
   };
 
+  if (!options.randomizeVariant) {
+    return [
+      buildShareSeed(normalizedDataset),
+      buildChangeOrAverageSeed(normalizedDataset),
+      buildArgumentationSeed(normalizedDataset),
+    ];
+  }
+
+  const interpBuilders = [buildShareSeed, buildRangeGapSeed];
+  const formBuilders = [buildChangeOrAverageSeed, buildLinearProjectionSeed, buildMeanThresholdSeed];
+  const argBuilders = [buildArgumentationSeed, buildMeanVsMedianArgumentSeed];
+
+  const interp = interpBuilders[randomInt(0, interpBuilders.length - 1)]!;
+  const form = formBuilders[randomInt(0, formBuilders.length - 1)]!;
+  const arg = argBuilders[randomInt(0, argBuilders.length - 1)]!;
+
   return [
-    buildShareSeed(normalizedDataset),
-    buildChangeOrAverageSeed(normalizedDataset),
-    buildArgumentationSeed(normalizedDataset),
+    interp(normalizedDataset),
+    form(normalizedDataset),
+    arg(normalizedDataset),
   ];
 }
 
@@ -735,7 +1047,10 @@ export function mapSeedToImportQuestion(
   stimulusKey: string,
   seed: VerifiedQuantitativeSeed,
 ): ImportQuestionDto {
-  const nonce = dataset.sourceTag === 'parametric' ? seed.fingerprintSeed : undefined;
+  const nonce =
+    dataset.sourceTag === 'parametric'
+      ? `${seed.fingerprintSeed}-${dataset.rows.map((r) => r.value).join('-')}`
+      : undefined;
 
   return {
     competencyName: seed.competencyName,
@@ -768,9 +1083,13 @@ export function mapSeedToImportQuestion(
 export function buildDeterministicBatchFromDataset(
   dataset: QuantitativeDatasetInput,
   maxQuestions: number = 3,
+  randomizeVariant: boolean = true,
 ): { stimulus: ImportStimulusDto; questions: ImportQuestionDto[] } {
   const stimulus = buildStimulusFromDataset(dataset);
-  const seeds = buildVerifiedSeedsFromSeries(dataset).slice(0, Math.max(0, maxQuestions));
+  const seeds = buildVerifiedSeedsFromSeries(dataset, { randomizeVariant }).slice(
+    0,
+    Math.max(0, maxQuestions),
+  );
   const questions = seeds.map((seed) =>
     mapSeedToImportQuestion(dataset, stimulus.clientKey!, seed),
   );
@@ -794,82 +1113,130 @@ interface ParametricTableTemplate {
   maxStep: number;
 }
 
-const PARAMETRIC_TABLE_TEMPLATES: ParametricTableTemplate[] = [
-  {
-    title: 'Pasajeros diarios en una línea de transporte masivo',
-    contextIntro:
-      'La siguiente tabla resume el promedio diario de pasajeros (en miles) movilizados por una nueva línea de transporte masivo durante cuatro años consecutivos.',
-    labelColumn: 'Año',
-    valueColumn: 'Pasajeros diarios',
-    unit: 'miles',
-    labels: ['2021', '2022', '2023', '2024'],
-    minBase: 110,
-    maxBase: 220,
-    minStep: 18,
-    maxStep: 65,
-  },
-  {
-    title: 'Energía solar instalada en parques municipales',
-    contextIntro:
-      'Una red de municipios registró la capacidad instalada de energía solar fotovoltaica (en MW) al cierre de cuatro vigencias anuales.',
-    labelColumn: 'Año',
-    valueColumn: 'Capacidad solar',
-    unit: 'MW',
-    labels: ['2021', '2022', '2023', '2024'],
-    minBase: 40,
-    maxBase: 95,
-    minStep: 12,
-    maxStep: 42,
-  },
-  {
-    title: 'Estudiantes matriculados por facultad',
-    contextIntro:
-      'La oficina de planeación universitaria consolidó el número de estudiantes activos matriculados en cuatro facultades durante el segundo semestre.',
-    labelColumn: 'Facultad',
-    valueColumn: 'Estudiantes',
-    unit: '',
-    labels: ['Ingeniería', 'Ciencias', 'Salud', 'Humanidades'],
-    minBase: 280,
-    maxBase: 640,
-    minStep: 50,
-    maxStep: 190,
-  },
-  {
-    title: 'Producción agrícola trimestral de una cooperativa',
-    contextIntro:
-      'Una cooperativa rural consolidó su producción total comercializada (en toneladas) durante los cuatro trimestres del año anterior.',
-    labelColumn: 'Trimestre',
-    valueColumn: 'Producción',
-    unit: 'toneladas',
-    labels: ['T1', 'T2', 'T3', 'T4'],
-    minBase: 140,
-    maxBase: 260,
-    minStep: 25,
-    maxStep: 78,
-  },
-  {
-    title: 'Consumo hídrico mensual en cuatro sedes públicas',
-    contextIntro:
-      'La entidad ambiental midió el consumo promedio mensual de agua potable (en m³) en cuatro sedes administrativas regionales.',
-    labelColumn: 'Sede',
-    valueColumn: 'Consumo mensual',
-    unit: 'm³',
-    labels: ['Norte', 'Sur', 'Oriente', 'Occidente'],
-    minBase: 180,
-    maxBase: 360,
-    minStep: 35,
-    maxStep: 110,
-  },
-];
+/** Retorna los últimos `count` años calendario hasta el año actual (evita fechas estáticas viejas). */
+export function getRecentYearLabels(count: number = 4): string[] {
+  const currentYear = new Date().getFullYear();
+  return Array.from({ length: count }, (_, idx) => String(currentYear - count + 1 + idx));
+}
+
+function buildParametricTemplates(): ParametricTableTemplate[] {
+  const years = getRecentYearLabels(4);
+  return [
+    {
+      title: 'Pasajeros diarios en una línea de transporte masivo',
+      contextIntro:
+        'La siguiente tabla resume el promedio diario de pasajeros (en miles) movilizados por una línea de transporte masivo durante los últimos cuatro años.',
+      labelColumn: 'Año',
+      valueColumn: 'Pasajeros diarios',
+      unit: 'miles',
+      labels: years,
+      minBase: 110,
+      maxBase: 220,
+      minStep: 18,
+      maxStep: 65,
+    },
+    {
+      title: 'Energía solar instalada en parques municipales',
+      contextIntro:
+        'Una red de ingeniería energética registró la capacidad instalada de energía solar fotovoltaica (en MW) durante los últimos cuatro años.',
+      labelColumn: 'Año',
+      valueColumn: 'Capacidad solar',
+      unit: 'MW',
+      labels: years,
+      minBase: 40,
+      maxBase: 95,
+      minStep: 12,
+      maxStep: 42,
+    },
+    {
+      title: 'Consumo energético en un centro de datos regional',
+      contextIntro:
+        'El equipo de infraestructura registró el consumo anual de energía eléctrica (en MWh) de un centro de datos en la nube.',
+      labelColumn: 'Año',
+      valueColumn: 'Consumo',
+      unit: 'MWh',
+      labels: years,
+      minBase: 320,
+      maxBase: 580,
+      minStep: 40,
+      maxStep: 125,
+    },
+    {
+      title: 'Solicitudes procesadas por un clúster de microservicios',
+      contextIntro:
+        'La plataforma de monitoreo consolidó el volumen diario promedio de peticiones (en millones) atendidas por un sistema distribuido.',
+      labelColumn: 'Trimestre',
+      valueColumn: 'Peticiones',
+      unit: 'millones',
+      labels: ['T1', 'T2', 'T3', 'T4'],
+      minBase: 14,
+      maxBase: 42,
+      minStep: 5,
+      maxStep: 18,
+    },
+    {
+      title: 'Caudal tratado en una planta de potabilización',
+      contextIntro:
+        'Una planta de ingeniería hidráulica reportó el caudal promedio diario procesado (en miles de m³) en cuatro estaciones de bombeo.',
+      labelColumn: 'Estación',
+      valueColumn: 'Caudal tratado',
+      unit: 'mil m³',
+      labels: ['Norte', 'Sur', 'Oriente', 'Occidente'],
+      minBase: 85,
+      maxBase: 210,
+      minStep: 22,
+      maxStep: 70,
+    },
+    {
+      title: 'Rendimiento de líneas de manufactura industrial',
+      contextIntro:
+        'La gerencia de planta registró las unidades conformes producidas por turno en cuatro líneas automatizadas de ensamble.',
+      labelColumn: 'Línea',
+      valueColumn: 'Unidades',
+      unit: '',
+      labels: ['Línea A', 'Línea B', 'Línea C', 'Línea D'],
+      minBase: 240,
+      maxBase: 520,
+      minStep: 45,
+      maxStep: 160,
+    },
+    {
+      title: 'Estudiantes matriculados en programas de ingeniería',
+      contextIntro:
+        'La oficina de planeación universitaria consolidó la matrícula activa en cuatro programas de pregrado de ingeniería.',
+      labelColumn: 'Programa',
+      valueColumn: 'Estudiantes',
+      unit: '',
+      labels: ['Sistemas', 'Industrial', 'Civil', 'Electrónica'],
+      minBase: 260,
+      maxBase: 620,
+      minStep: 50,
+      maxStep: 180,
+    },
+    {
+      title: 'Despacho portuario de contenedores refrigerados',
+      contextIntro:
+        'Un operador logístico midió el número de contenedores refrigerados movilizados durante cuatro trimestres consecutivos.',
+      labelColumn: 'Trimestre',
+      valueColumn: 'Contenedores',
+      unit: '',
+      labels: ['T1', 'T2', 'T3', 'T4'],
+      minBase: 140,
+      maxBase: 290,
+      minStep: 28,
+      maxStep: 88,
+    },
+  ];
+}
 
 /**
  * Generador paramétrico propio de tablas en TypeScript.
- * Produce escenarios realistas con variaciones distintas entre intervalos para que
- * cada intento genere tablas nuevas y verificadas sin depender de APIs externas ni tokens IA.
+ * Produce escenarios de ingeniería con años dinámicos y variaciones distintas entre intervalos
+ * para que cada intento genere tablas nuevas y verificadas sin depender de APIs externas.
  */
 export function generateParametricTableDataset(): QuantitativeDatasetInput {
-  const template =
-    PARAMETRIC_TABLE_TEMPLATES[randomInt(0, PARAMETRIC_TABLE_TEMPLATES.length - 1)]!;
+  const templates = buildParametricTemplates();
+  const template = templates[randomInt(0, templates.length - 1)]!;
 
   let current = randomInt(template.minBase, template.maxBase);
   const rows: QuantitativeSeriesRow[] = template.labels.map((label, idx) => {
@@ -882,9 +1249,8 @@ export function generateParametricTableDataset(): QuantitativeDatasetInput {
     return { label, value: current };
   });
 
-  const code = randomInt(100, 999);
   return {
-    title: `${template.title} (Serie #${code})`,
+    title: template.title,
     contextIntro: template.contextIntro,
     labelColumn: template.labelColumn,
     valueColumn: template.valueColumn,

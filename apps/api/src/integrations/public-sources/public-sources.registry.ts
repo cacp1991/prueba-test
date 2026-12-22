@@ -5,6 +5,7 @@ import { DatamuseEnglishSourceAdapter } from './datamuse-english.adapter.js';
 import { DatosGovSourceAdapter } from './datos-gov.adapter.js';
 import { GutendexSourceAdapter } from './gutendex.adapter.js';
 import { OpenAlexSourceAdapter } from './openalex.adapter.js';
+import { OpenMeteoSourceAdapter } from './open-meteo.adapter.js';
 import type { ContentSourcePort, GeneratedContentBatch } from './public-source.port.js';
 import { WikipediaEsSourceAdapter } from './wikipedia-es.adapter.js';
 import { WorldBankSourceAdapter } from './world-bank.adapter.js';
@@ -21,6 +22,7 @@ export class PublicSourcesRegistry {
     gutendexAdapter: GutendexSourceAdapter,
     worldBankAdapter: WorldBankSourceAdapter,
     datosGovAdapter: DatosGovSourceAdapter,
+    openMeteoAdapter: OpenMeteoSourceAdapter,
   ) {
     this.adapters = new Map<PublicSourceName, ContentSourcePort>([
       ['wikipedia', wikipediaAdapter],
@@ -29,6 +31,7 @@ export class PublicSourcesRegistry {
       ['gutendex', gutendexAdapter],
       ['worldbank', worldBankAdapter],
       ['datosgov', datosGovAdapter],
+      ['openmeteo', openMeteoAdapter],
     ]);
   }
 

@@ -15,14 +15,16 @@ export interface RawPassageInput {
   sourceTag: 'gutendex' | 'openalex';
 }
 
+export type AiProviderName = 'gemini' | 'groq' | 'openrouter';
+
 export interface GeneratedReadingBatch {
-  provider: 'gemini' | 'groq';
+  provider: AiProviderName;
   stimulus: ImportStimulusDto;
   questions: ImportQuestionDto[];
 }
 
 export interface GeneratedQuantitativeBatch {
-  provider: 'gemini' | 'groq';
+  provider: AiProviderName;
   stimulus: ImportStimulusDto;
   questions: ImportQuestionDto[];
   aiAcceptedCount: number;

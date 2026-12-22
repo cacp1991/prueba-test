@@ -10,6 +10,7 @@ import { DatamuseEnglishSourceAdapter } from './public-sources/datamuse-english.
 import { DatosGovSourceAdapter } from './public-sources/datos-gov.adapter.js';
 import { GutendexSourceAdapter } from './public-sources/gutendex.adapter.js';
 import { OpenAlexSourceAdapter } from './public-sources/openalex.adapter.js';
+import { OpenMeteoSourceAdapter } from './public-sources/open-meteo.adapter.js';
 import { PublicSourcesRegistry } from './public-sources/public-sources.registry.js';
 import { WikipediaEsSourceAdapter } from './public-sources/wikipedia-es.adapter.js';
 import { WorldBankSourceAdapter } from './public-sources/world-bank.adapter.js';
@@ -36,6 +37,7 @@ import { WorldBankSourceAdapter } from './public-sources/world-bank.adapter.js';
     GutendexSourceAdapter,
     WorldBankSourceAdapter,
     DatosGovSourceAdapter,
+    OpenMeteoSourceAdapter,
     PublicSourcesRegistry,
   ],
   exports: [

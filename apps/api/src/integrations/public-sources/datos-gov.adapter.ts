@@ -170,7 +170,7 @@ export class DatosGovSourceAdapter implements ContentSourcePort {
         isOfficial: true,
       });
 
-      const seeds = buildVerifiedSeedsFromSeries(dataset);
+      const seeds = buildVerifiedSeedsFromSeries(dataset, { randomizeVariant: true });
       if (seeds.length === 0) {
         continue;
       }
@@ -191,7 +191,7 @@ export class DatosGovSourceAdapter implements ContentSourcePort {
         }
       }
 
-      const deterministic = buildDeterministicBatchFromDataset(dataset, 3);
+      const deterministic = buildDeterministicBatchFromDataset(dataset, 3, true);
       stimuli.push(deterministic.stimulus);
       questions.push(...deterministic.questions);
     }

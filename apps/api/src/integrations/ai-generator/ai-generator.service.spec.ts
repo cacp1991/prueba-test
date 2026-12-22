@@ -205,4 +205,37 @@ describe('AiGeneratorService', () => {
       /Model not found in v1beta.*model_not_found/,
     );
   });
+
+  it('respects custom AI_PROVIDER_ORDER and falls back to OpenRouter', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('groq unavailable', { status: 503 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { content: JSON.stringify(validPayload) } }],
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const service = new AiGeneratorService(
+      createConfig({
+        AI_PROVIDER_ORDER: 'groq,openrouter,gemini',
+        GEMINI_API_KEY: 'gem-key',
+        GROQ_API_KEY: 'groq-key',
+        OPENROUTER_API_KEY: 'or-key',
+      }),
+    );
+
+    expect(service.isConfigured()).toBe(true);
+    const result = await service.generateCriticalReadingQuestions(samplePassage, 1);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const firstUrl = typeof fetchMock.mock.calls[0]?.[0] === 'string' ? fetchMock.mock.calls[0][0] : '';
+    const secondUrl = typeof fetchMock.mock.calls[1]?.[0] === 'string' ? fetchMock.mock.calls[1][0] : '';
+    expect(firstUrl).toContain('api.groq.com');
+    expect(secondUrl).toContain('openrouter.ai');
+    expect(result.provider).toBe('openrouter');
+  });
 });

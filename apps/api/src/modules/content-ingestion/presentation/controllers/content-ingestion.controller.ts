@@ -22,6 +22,7 @@ const VALID_SOURCES: PublicSourceName[] = [
   'gutendex',
   'worldbank',
   'datosgov',
+  'openmeteo',
 ];
 
 @ApiTags('Content Ingestion (Admin)')

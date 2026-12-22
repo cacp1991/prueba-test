@@ -12,6 +12,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { SaberIconComponent } from '../../../../shared/ui/saber-icon.component';
 import { StimulusChartComponent } from '../../../../shared/ui/stimulus-chart.component';
 import {
+  cleanDisplayText,
   computeStimulusRangeLabel,
   parseStimulusBlocks,
 } from '../../../../shared/utils/stimulus-blocks.util';
@@ -91,7 +92,7 @@ import { ExamReviewComponent } from '../components/exam-review.component';
               </div>
 
               @if (q.stimulus; as st) {
-                <h2 class="reading-title">{{ st.title }}</h2>
+                <h2 class="reading-title">{{ cleanText(st.title) }}</h2>
                 <div class="reading-body">
                   @for (block of stimulusBlocks(); track $index) {
                     @if (block.type === 'text') {
@@ -120,7 +121,7 @@ import { ExamReviewComponent } from '../components/exam-review.component';
                       <app-stimulus-chart
                         [headers]="block.headers"
                         [rows]="block.rows"
-                        [title]="st.title"
+                        [title]="cleanText(st.title)"
                       />
                     }
                   }
@@ -154,7 +155,7 @@ import { ExamReviewComponent } from '../components/exam-review.component';
                 N.º {{ q.itemOrder }} en el cuadernillo · {{ q.competencyName }}
               </div>
 
-              <h2 class="q-stem">{{ q.promptMarkdown }}</h2>
+              <h2 class="q-stem">{{ cleanText(q.promptMarkdown) }}</h2>
 
               @if (q.questionType === 'essay') {
                 <div class="form-field">
@@ -185,7 +186,7 @@ import { ExamReviewComponent } from '../components/exam-review.component';
                       (click)="selectOption(q, opt.id)"
                     >
                       <span class="opt-letter">{{ opt.label }}</span>
-                      <span class="opt-text">{{ opt.contentMarkdown }}</span>
+                      <span class="opt-text">{{ cleanText(opt.contentMarkdown) }}</span>
                       @if (q.selectedOptionId === opt.id) {
                         <span class="opt-check" aria-hidden="true">
                           <app-saber-icon name="check" [size]="16" [strokeWidth]="2.4" />
@@ -693,6 +694,8 @@ export class ExamRunnerPage implements OnInit, OnDestroy {
     if (!s) return 0;
     return s.questions.filter((q) => this.isAnswered(q)).length;
   });
+
+  protected readonly cleanText = cleanDisplayText;
 
   protected readonly stimulusBlocks = computed(() => {
     const body = this.currentQuestion()?.stimulus?.bodyMarkdown ?? '';
