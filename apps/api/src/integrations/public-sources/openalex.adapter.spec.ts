@@ -122,4 +122,81 @@ describe('OpenAlexSourceAdapter', () => {
     const calledUrl = typeof fetchMock.mock.calls[0]?.[0] === 'string' ? fetchMock.mock.calls[0][0] : '';
     expect(calledUrl).toContain('language%3Aen');
   });
+
+  it('caps candidates to 2 and runs AI question generation in parallel when count >= 2', async () => {
+    const expectedFromYear = new Date().getFullYear() - 2;
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          results: [
+            {
+              title: 'Obra Uno sobre IA en Educación',
+              publication_year: expectedFromYear + 1,
+              abstract_inverted_index: buildInvertedIndex(spanishAbstract),
+              open_access: { oa_url: 'https://example.org/es-1' },
+            },
+            {
+              title: 'Obra Dos sobre Ética Digital Universitaria',
+              publication_year: expectedFromYear + 1,
+              abstract_inverted_index: buildInvertedIndex(spanishAbstract),
+              open_access: { oa_url: 'https://example.org/es-2' },
+            },
+            {
+              title: 'Obra Tres que debe quedar fuera por tope de 2',
+              publication_year: expectedFromYear + 1,
+              abstract_inverted_index: buildInvertedIndex(spanishAbstract),
+              open_access: { oa_url: 'https://example.org/es-3' },
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const generateCriticalReadingQuestions = vi.fn().mockImplementation(async (passage) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      inFlight -= 1;
+      return {
+        provider: 'gemini',
+        stimulus: {
+          clientKey: `stim-${passage.title}`,
+          title: passage.title,
+          contentType: 'text',
+          bodyMarkdown: passage.bodyText,
+        },
+        questions: [
+          {
+            competencyName: 'Articulación global',
+            stimulusKey: `stim-${passage.title}`,
+            questionType: 'single_choice',
+            difficulty: 'medium',
+            promptMarkdown: `Según "${passage.title}", ¿cuál es la conclusión principal?`,
+            generalExplanation: 'Explicación válida en español.',
+            origin: 'public_api',
+            fingerprint: `fp-${passage.title}`,
+            options: [],
+          },
+        ],
+      };
+    });
+
+    const aiMock: AiQuestionGeneratorPort = {
+      isConfigured: () => true,
+      generateCriticalReadingQuestions,
+      generateQuantitativeQuestions: vi.fn(),
+      generateExpertModuleQuestions: vi.fn(),
+    };
+
+    const adapter = new OpenAlexSourceAdapter(createConfig(), aiMock);
+    const batch = await adapter.fetchBatch('lectura-critica', 3);
+
+    expect(generateCriticalReadingQuestions).toHaveBeenCalledTimes(2);
+    expect(maxInFlight).toBe(2);
+    expect(batch.stimuli).toHaveLength(2);
+    expect(batch.questions).toHaveLength(2);
+  });
 });

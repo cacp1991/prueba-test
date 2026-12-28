@@ -496,6 +496,10 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
     throw new Error(errors.length === 1 ? errors[0]! : errors.join(' | '));
   }
 
+  private getRequestTimeoutMs(): number {
+    return this.configService.get<number>('AI_REQUEST_TIMEOUT_MS') ?? 12_000;
+  }
+
   private async callGeminiModel(
     apiKey: string,
     model: string,
@@ -515,7 +519,7 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
           responseMimeType: 'application/json',
         },
       }),
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(this.getRequestTimeoutMs()),
     });
 
     if (!response.ok) {
@@ -613,7 +617,7 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(this.getRequestTimeoutMs()),
     });
 
     if (!response.ok) {
@@ -655,7 +659,7 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
           { role: 'user', content: userPrompt },
         ],
       }),
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(this.getRequestTimeoutMs()),
     });
 
     if (!response.ok) {

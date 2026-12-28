@@ -47,7 +47,7 @@ describe('GutendexSourceAdapter', () => {
     vi.restoreAllMocks();
   });
 
-  it('uses a 30-second timeout, retries transient failures, and caches catalog and book text', async () => {
+  it('uses an 8-second timeout, retries transient failures, and caches catalog and book text', async () => {
     const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')
@@ -71,7 +71,7 @@ describe('GutendexSourceAdapter', () => {
     expect(firstBatch.stimuli).toHaveLength(1);
     expect(firstBatch.questions).toHaveLength(0);
     expect(fetchMock).toHaveBeenCalledTimes(3); // 1 fallo 503 + 1 catálogo OK + 1 libro OK
-    expect(timeoutSpy).toHaveBeenCalledWith(30_000);
+    expect(timeoutSpy).toHaveBeenCalledWith(8_000);
 
     // La segunda llamada debe resolverse al instante desde caché con 0 peticiones HTTP nuevas.
     const secondBatch = await adapter.fetchBatch('lectura-critica', 1);
@@ -113,5 +113,45 @@ describe('GutendexSourceAdapter', () => {
     expect(second.stimuli[0]?.title).toBe('Ensayo de Prueba sobre Ciudadanía');
     // 2 iniciales + 2 intentos del catálogo fallido (el texto del libro sigue fresco en caché 24 h).
     expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('opens circuit breaker after catalog timeout and resumes after cooldown', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValueOnce(new DOMException('Timed out', 'TimeoutError'))
+      .mockResolvedValueOnce(new Response(JSON.stringify(mockCatalogResponse), { status: 200 }))
+      .mockResolvedValueOnce(new Response(sampleBookBody, { status: 200 }));
+
+    const aiMock: AiQuestionGeneratorPort = {
+      isConfigured: () => false,
+      generateCriticalReadingQuestions: vi.fn(),
+      generateQuantitativeQuestions: vi.fn(),
+      generateExpertModuleQuestions: vi.fn(),
+    };
+
+    const adapter = new TestableGutendexAdapter(
+      createConfig({ GUTENDEX_MAX_RETRIES: 0 }),
+      aiMock,
+    );
+
+    // 1. Primer intento falla -> abre el circuit breaker por 15 min.
+    const first = await adapter.fetchBatch('lectura-critica', 1);
+    expect(first.stimuli).toHaveLength(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // 2. Durante el enfriamiento no realiza ninguna petición de red.
+    vi.advanceTimersByTime(60_000);
+    const duringCooldown = await adapter.fetchBatch('lectura-critica', 1);
+    expect(duringCooldown.stimuli).toHaveLength(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // 3. Pasados los 15 min vuelve a consultar y se recupera.
+    vi.advanceTimersByTime(15 * 60 * 1000);
+    const recovered = await adapter.fetchBatch('lectura-critica', 1);
+    expect(recovered.stimuli).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });

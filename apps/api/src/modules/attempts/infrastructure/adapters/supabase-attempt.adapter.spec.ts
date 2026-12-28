@@ -38,6 +38,7 @@ function createHarness(params: {
   attempts: Array<{ id: string; questionIds: string[] }>;
   questions: TestQuestionRow[];
   stimuli: TestStimulusRow[];
+  syncTimeBudgetMs?: number;
   onSync?: (source: string, context?: GenerationContext) => TestQuestionRow[];
 }) {
   const questions = [...params.questions];
@@ -155,6 +156,7 @@ function createHarness(params: {
     get: vi.fn((key: string) => {
       if (key === 'RAZONAMIENTO_CUANTITATIVO_MIN_BANK_SIZE') return params.defaultQuestionCount;
       if (key === 'RAZONAMIENTO_CUANTITATIVO_AUTO_GENERATE') return true;
+      if (key === 'ATTEMPT_SYNC_TIME_BUDGET_MS') return params.syncTimeBudgetMs;
       return undefined;
     }),
   } as unknown as ConfigService;
@@ -336,5 +338,43 @@ describe('SupabaseAttemptsAdapter (full-history anti-repetition)', () => {
       'PIB per cápita (USD corrientes) en Perú (2021–2025)',
     );
     expect(insertedAttemptItems.map((i) => i.question_id).sort()).toEqual(['gen-1', 'gen-2']);
+  });
+
+  it('stops synchronous generation early when ATTEMPT_SYNC_TIME_BUDGET_MS is exceeded and still creates the attempt', async () => {
+    const questions = [
+      makeQ('existing-1', 'Calcula el área total de un tanque cilíndrico industrial de almacenamiento.'),
+    ];
+    const nowSpy = vi.spyOn(Date, 'now');
+    let clock = 1_000;
+    nowSpy.mockImplementation(() => clock);
+
+    const { adapter, insertedAttemptItems, syncPublicSource } = createHarness({
+      moduleSlug: 'razonamiento-cuantitativo',
+      defaultQuestionCount: 5,
+      attempts: [],
+      questions,
+      stimuli: [],
+      syncTimeBudgetMs: 1_000,
+      onSync: () => {
+        // Simula una primera fuente lenta que consume todo el presupuesto síncrono.
+        clock += 1_500;
+        return [
+          makeQ('gen-slow-1', 'Determina el factor de potencia de una subestación eléctrica industrial.'),
+        ];
+      },
+    });
+
+    try {
+      await adapter.startRandomAttempt('user-1', 'razonamiento-cuantitativo', 5);
+    } finally {
+      nowSpy.mockRestore();
+    }
+
+    // Solo debe ejecutar la primera llamada síncrona y no encadenar las 3 fuentes restantes ni ronda 2.
+    const syncCalls = syncPublicSource.mock.calls;
+    expect(syncCalls[0]?.[0]).toBe('ai_expert');
+    // Si además se disparó la reposición en segundo plano, no debe haber bloqueado con fuentes síncronas extra.
+    expect(insertedAttemptItems.length).toBeGreaterThanOrEqual(2);
+    expect(syncCalls.length).toBeLessThanOrEqual(3);
   });
 });

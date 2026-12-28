@@ -32,19 +32,21 @@ const envSchema = z.object({
     emptyToUndefined,
     z.string().min(1).default('openrouter/free'),
   ),
-  // Prioridad de proveedores IA separados por coma (ej. "groq,openrouter,gemini")
+  // Prioridad de proveedores IA separados por coma (ej. "gemini,groq,openrouter")
   AI_PROVIDER_ORDER: z.preprocess(
     emptyToUndefined,
     z.string().min(1).default('gemini,groq,openrouter'),
   ),
+  AI_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(12_000),
+  ATTEMPT_SYNC_TIME_BUDGET_MS: z.coerce.number().int().positive().default(15_000),
   OPENALEX_API_KEY: optionalString,
   OPENALEX_EMAIL: optionalEmail,
   GUTENDEX_BASE_URL: z.preprocess(
     emptyToUndefined,
     z.string().url().default('https://gutendex.com'),
   ),
-  GUTENDEX_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
-  GUTENDEX_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
+  GUTENDEX_TIMEOUT_MS: z.coerce.number().int().positive().default(8_000),
+  GUTENDEX_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(1),
   GUTENDEX_CACHE_TTL_MS: z.coerce.number().int().positive().default(21_600_000),
   // Capa 1 — Fuentes abiertas para Razonamiento Cuantitativo
   WORLDBANK_BASE_URL: z.preprocess(
