@@ -32,15 +32,16 @@ interface GutendexResponse {
 }
 
 const TOPICS = ['philosophy', 'literature', 'history', 'essays', 'ethics'];
-const DEFAULT_TIMEOUT_MS = 30_000;
-const DEFAULT_MAX_RETRIES = 2;
+const DEFAULT_TIMEOUT_MS = 8_000;
+const DEFAULT_MAX_RETRIES = 1;
 const DEFAULT_LIST_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 horas
 const DEFAULT_BOOK_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 horas
+const DEFAULT_CIRCUIT_COOLDOWN_MS = 15 * 60 * 1000; // 15 minutos
 
 /**
  * Adaptador de Capa 1 para Gutendex (Project Gutenberg).
- * Implementa caché en memoria con TTL (catálogo + texto limpio del libro), timeout de 30 s
- * y reintentos con backoff exponencial para evitar fallos por latencia y acelerar la generación.
+ * Implementa caché en memoria con TTL (catálogo + texto limpio del libro), timeout de 8 s,
+ * circuit breaker temporal ante caídas, reintentos con backoff exponencial y generación IA paralela.
  */
 @Injectable()
 export class GutendexSourceAdapter implements ContentSourcePort {
@@ -48,7 +49,9 @@ export class GutendexSourceAdapter implements ContentSourcePort {
   private readonly logger = new Logger(GutendexSourceAdapter.name);
   private readonly listCache = new TtlResponseCache<GutendexResponse>(DEFAULT_LIST_CACHE_TTL_MS, 40);
   private readonly bookBodyCache = new TtlResponseCache<string>(DEFAULT_BOOK_CACHE_TTL_MS, 60);
+  private circuitOpenUntil = 0;
   protected retryBaseDelayMs = 600;
+  protected circuitCooldownMs = DEFAULT_CIRCUIT_COOLDOWN_MS;
 
   constructor(
     private readonly configService: ConfigService,
@@ -70,7 +73,7 @@ export class GutendexSourceAdapter implements ContentSourcePort {
 
     const language = moduleSlug === 'ingles' ? 'en' : 'es';
     const topic = TOPICS[Math.floor(Math.random() * TOPICS.length)] ?? 'literature';
-    const targetPassages = Math.min(Math.max(count, 1), 3);
+    const targetPassages = Math.min(Math.max(count, 1), 2);
 
     const listUrl = `${baseUrl.replace(/\/$/, '')}/books?languages=${language}&topic=${encodeURIComponent(topic)}`;
     const listCacheKey = `${baseUrl.replace(/\/$/, '')}|${language}|${topic}`;
@@ -97,9 +100,17 @@ export class GutendexSourceAdapter implements ContentSourcePort {
     const stimuli: GeneratedContentBatch['stimuli'] = [];
     const questions: GeneratedContentBatch['questions'] = [];
     const resources: GeneratedContentBatch['resources'] = [];
+    const aiCandidates: Array<{
+      bookId: number;
+      title: string;
+      bodyText: string;
+      sourceCitation: string;
+      sourceUrl: string;
+    }> = [];
+    const useAiGeneration = moduleSlug === 'lectura-critica' && this.aiGenerator.isConfigured();
 
     for (const book of shuffled) {
-      if (stimuli.length >= targetPassages) {
+      if (aiCandidates.length + stimuli.length >= targetPassages) {
         break;
       }
 
@@ -129,28 +140,14 @@ export class GutendexSourceAdapter implements ContentSourcePort {
         continue;
       }
 
-      if (moduleSlug === 'lectura-critica' && this.aiGenerator.isConfigured()) {
-        try {
-          const generated = await this.aiGenerator.generateCriticalReadingQuestions(
-            {
-              title: book.title,
-              bodyText: excerpt,
-              sourceCitation: citation,
-              sourceUrl: bookUrl,
-              license: 'Public Domain',
-              sourceTag: 'gutendex',
-            },
-            3,
-            context,
-          );
-          const filtered = filterNovelQuestions(generated.questions, [generated.stimulus], context);
-          stimuli.push(...filtered.stimuli);
-          questions.push(...filtered.questions);
-        } catch (err) {
-          this.logger.warn(
-            `AI generation failed for Gutendex book ${book.id}: ${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
+      if (useAiGeneration) {
+        aiCandidates.push({
+          bookId: book.id,
+          title: book.title,
+          bodyText: excerpt,
+          sourceCitation: citation,
+          sourceUrl: bookUrl,
+        });
       } else {
         stimuli.push({
           title: book.title,
@@ -163,6 +160,43 @@ export class GutendexSourceAdapter implements ContentSourcePort {
       }
     }
 
+    if (aiCandidates.length > 0) {
+      const settled = await Promise.allSettled(
+        aiCandidates.map((candidate) =>
+          this.aiGenerator.generateCriticalReadingQuestions(
+            {
+              title: candidate.title,
+              bodyText: candidate.bodyText,
+              sourceCitation: candidate.sourceCitation,
+              sourceUrl: candidate.sourceUrl,
+              license: 'Public Domain',
+              sourceTag: 'gutendex',
+            },
+            3,
+            context,
+          ),
+        ),
+      );
+
+      settled.forEach((result, idx) => {
+        if (result.status === 'fulfilled') {
+          const filtered = filterNovelQuestions(
+            result.value.questions,
+            [result.value.stimulus],
+            context,
+          );
+          stimuli.push(...filtered.stimuli);
+          questions.push(...filtered.questions);
+        } else {
+          const bookId = aiCandidates[idx]?.bookId;
+          const err = result.reason;
+          this.logger.warn(
+            `AI generation failed for Gutendex book ${bookId}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      });
+    }
+
     return {
       source: this.sourceName,
       stimuli,
@@ -172,8 +206,8 @@ export class GutendexSourceAdapter implements ContentSourcePort {
   }
 
   /**
-   * Obtiene el catálogo de Gutendex priorizando caché en memoria (TTL), luego red con
-   * timeout de 30 s + reintentos, y finalmente respaldo *stale* si el servicio externo falla.
+   * Obtiene el catálogo de Gutendex priorizando caché en memoria (TTL), circuit breaker
+   * ante caídas recientes, luego red con timeout + reintentos, y respaldo *stale*.
    */
   private async fetchCatalogList(
     listUrl: string,
@@ -185,6 +219,11 @@ export class GutendexSourceAdapter implements ContentSourcePort {
     const cached = this.listCache.getFresh(cacheKey);
     if (cached) {
       return cached;
+    }
+
+    if (Date.now() < this.circuitOpenUntil) {
+      this.logger.warn('Gutendex circuit breaker is open; skipping upstream catalog request.');
+      return this.listCache.getStale(cacheKey) ?? null;
     }
 
     try {
@@ -201,14 +240,17 @@ export class GutendexSourceAdapter implements ContentSourcePort {
       );
 
       if (!response.ok) {
+        this.circuitOpenUntil = Date.now() + this.circuitCooldownMs;
         this.logger.warn(`Gutendex catalog returned HTTP ${response.status}`);
         return this.listCache.getStale(cacheKey) ?? null;
       }
 
       const data = (await response.json()) as GutendexResponse;
+      this.circuitOpenUntil = 0;
       this.listCache.set(cacheKey, data, cacheTtlMs);
       return data;
     } catch (err) {
+      this.circuitOpenUntil = Date.now() + this.circuitCooldownMs;
       this.logger.warn(
         `Gutendex list request failed: ${err instanceof Error ? err.message : String(err)}`,
       );

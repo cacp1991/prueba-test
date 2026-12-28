@@ -139,10 +139,16 @@ export class OpenAlexSourceAdapter implements ContentSourcePort {
       return { source: this.sourceName, stimuli: [], questions: [], resources: [] };
     }
 
-    const targetPassages = Math.min(Math.max(count, 1), 3);
+    const targetPassages = Math.min(Math.max(count, 1), 2);
     const stimuli: GeneratedContentBatch['stimuli'] = [];
     const questions: GeneratedContentBatch['questions'] = [];
     const resources: GeneratedContentBatch['resources'] = [];
+    const aiCandidates: Array<{
+      title: string;
+      bodyText: string;
+      sourceCitation: string;
+      sourceUrl: string;
+    }> = [];
 
     const results = [...(data.results ?? [])].sort(() => Math.random() - 0.5);
 
@@ -170,7 +176,7 @@ export class OpenAlexSourceAdapter implements ContentSourcePort {
         });
       }
 
-      if (moduleSlug !== 'lectura-critica' || stimuli.length >= targetPassages) {
+      if (moduleSlug !== 'lectura-critica' || aiCandidates.length >= targetPassages) {
         continue;
       }
 
@@ -193,28 +199,50 @@ export class OpenAlexSourceAdapter implements ContentSourcePort {
       }
 
       if (this.aiGenerator.isConfigured()) {
-        try {
-          const generated = await this.aiGenerator.generateCriticalReadingQuestions(
+        aiCandidates.push({
+          title: work.title,
+          bodyText: excerpt,
+          sourceCitation: citation,
+          sourceUrl: resourceUrl,
+        });
+      }
+    }
+
+    if (aiCandidates.length > 0) {
+      const settled = await Promise.allSettled(
+        aiCandidates.map((candidate) =>
+          this.aiGenerator.generateCriticalReadingQuestions(
             {
-              title: work.title,
-              bodyText: excerpt,
-              sourceCitation: citation,
-              sourceUrl: resourceUrl,
+              title: candidate.title,
+              bodyText: candidate.bodyText,
+              sourceCitation: candidate.sourceCitation,
+              sourceUrl: candidate.sourceUrl,
               license: 'Open Access (OpenAlex)',
               sourceTag: 'openalex',
             },
             3,
             context,
+          ),
+        ),
+      );
+
+      settled.forEach((result, idx) => {
+        if (result.status === 'fulfilled') {
+          const filtered = filterNovelQuestions(
+            result.value.questions,
+            [result.value.stimulus],
+            context,
           );
-          const filtered = filterNovelQuestions(generated.questions, [generated.stimulus], context);
           stimuli.push(...filtered.stimuli);
           questions.push(...filtered.questions);
-        } catch (err) {
+        } else {
+          const title = aiCandidates[idx]?.title;
+          const err = result.reason;
           this.logger.warn(
-            `AI generation failed for OpenAlex work "${work.title}": ${err instanceof Error ? err.message : String(err)}`,
+            `AI generation failed for OpenAlex work "${title}": ${err instanceof Error ? err.message : String(err)}`,
           );
         }
-      }
+      });
     }
 
     return {

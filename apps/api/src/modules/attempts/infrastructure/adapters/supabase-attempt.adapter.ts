@@ -245,15 +245,27 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
     const preferredSources = this.getPreferredSourcesForModule(mod.slug);
 
     // 3. Si el banco no tiene suficientes preguntas REALMENTE nuevas (no vistas y sin clonar
-    //    plantillas, ciudades, países ni monedas previas), genera síncronamente ANTES de crear el intento.
+    //    plantillas, ciudades, países ni monedas previas), genera síncronamente con un
+    //    presupuesto máximo de tiempo ANTES de crear el intento.
     if (autoReplenishEnabled && trulyFreshCount < targetDesiredCount) {
+      const syncTimeBudgetMs =
+        this.configService.get<number>('ATTEMPT_SYNC_TIME_BUDGET_MS') ?? 15_000;
+      const syncStartedAt = Date.now();
+      const isBudgetExhausted = () => Date.now() - syncStartedAt >= syncTimeBudgetMs;
+
       let avoidContext: GenerationContext = {
         previousPrompts: [...generationContext.previousPrompts],
         previousStimulusTitles: [...generationContext.previousStimulusTitles],
       };
-      const maxSyncRounds = mod.supports_essay ? 2 : 3;
+      const maxSyncRounds = mod.supports_essay ? 1 : 2;
 
       for (let round = 0; round < maxSyncRounds; round += 1) {
+        if (isBudgetExhausted()) {
+          this.logger.warn(
+            `Sync fresh-generation budget (${syncTimeBudgetMs}ms) reached for ${mod.slug} before round ${round + 1}; delegating remainder to background replenish.`,
+          );
+          break;
+        }
         const deficit = targetDesiredCount - trulyFreshCount;
         if (deficit <= 0) break;
 
@@ -261,6 +273,12 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
         const countToRequest = mod.supports_essay ? 1 : Math.min(Math.max(deficit, 3), 5);
 
         for (const source of preferredSources) {
+          if (isBudgetExhausted()) {
+            this.logger.warn(
+              `Sync fresh-generation budget (${syncTimeBudgetMs}ms) reached for ${mod.slug} before source ${source}; continuing attempt creation.`,
+            );
+            break;
+          }
           if (source === 'ai_expert' && !this.aiGenerator.isConfigured()) {
             continue;
           }
@@ -298,6 +316,9 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
                 generationContext,
               );
               if (trulyFreshCount >= targetDesiredCount) break;
+              if (Date.now() - syncStartedAt >= Math.floor(syncTimeBudgetMs * 0.6)) {
+                break;
+              }
             }
           } catch (err) {
             this.logger.warn(
@@ -429,7 +450,14 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
         [...servedPrompts, ...generationContext.previousPrompts],
         [...servedTitles, ...generationContext.previousStimulusTitles],
       );
-      this.scheduleBackgroundReplenish(mod.slug, preferredSources, 1, userId, nextAttemptContext);
+      const maxSourcesToSync = trulyFreshCount < targetDesiredCount ? 2 : 1;
+      this.scheduleBackgroundReplenish(
+        mod.slug,
+        preferredSources,
+        maxSourcesToSync,
+        userId,
+        nextAttemptContext,
+      );
     }
 
     return this.buildSessionDto(attempt, mod);
@@ -857,7 +885,7 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
             const result = await this.ingestionRepo.syncPublicSource(
               source,
               moduleSlug,
-              source === 'ai_expert' ? 3 : 1,
+              source === 'ai_expert' ? 5 : 2,
               userId,
               context,
             );
