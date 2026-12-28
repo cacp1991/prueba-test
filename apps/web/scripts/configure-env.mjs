@@ -24,7 +24,15 @@ function extractField(fieldName, fallback = '') {
   return match?.[1] ?? fallback;
 }
 
-const apiBaseUrl = (envVars.apiBaseUrl ?? extractField('apiBaseUrl', '/api/v1')).replace(/\/+$/, '');
+function normalizeApiBaseUrl(raw) {
+  const cleaned = raw.trim().replace(/\/+$/, '');
+  if (/^https?:\/\//i.test(cleaned) && !cleaned.endsWith('/api/v1')) {
+    return `${cleaned}/api/v1`;
+  }
+  return cleaned;
+}
+
+const apiBaseUrl = normalizeApiBaseUrl(envVars.apiBaseUrl ?? extractField('apiBaseUrl', '/api/v1'));
 const supabaseUrl = envVars.supabaseUrl ?? extractField('supabaseUrl');
 const supabaseAnonKey = envVars.supabaseAnonKey ?? extractField('supabaseAnonKey');
 const rawGoogleClientId = envVars.googleClientId ?? extractField('googleClientId');

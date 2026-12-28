@@ -46,7 +46,7 @@ export function configureApp(app: INestApplication): void {
   });
   const allowedOrigins = webOrigin
     .split(',')
-    .map((origin) => origin.trim())
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
     .filter(Boolean);
   app.enableCors({
     origin: allowedOrigins,
