@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { getModuleExpertProfile } from './module-expert-profiles.js';
-import { validateAndMapExpertModuleBatch } from './module-question.schema.js';
+import {
+  generatedExpertModuleBatchSchema,
+  validateAndMapExpertModuleBatch,
+} from './module-question.schema.js';
 
 describe('validateAndMapExpertModuleBatch', () => {
   it('maps valid Spanish single-choice questions for diseno-de-software without markdown asterisks', () => {
@@ -98,5 +101,43 @@ describe('validateAndMapExpertModuleBatch', () => {
     });
     expect(repeated.questions).toHaveLength(0);
     expect(repeated.stimuli).toHaveLength(0);
+  });
+
+  it('accepts null values in optional schema fields returned by reasoning models', () => {
+    const profile = getModuleExpertProfile('diseno-de-software')!;
+    const parsedWithNulls = generatedExpertModuleBatchSchema.parse({
+      stimulus: {
+        title: 'API de inventario para laboratorio universitario',
+        contentType: 'text',
+        bodyMarkdown:
+          'Un laboratorio universitario mantiene un servicio REST de préstamo de equipos y requiere validar contratos sin acoplarse al proveedor de base de datos.',
+        sourceCitation: null,
+      },
+      questions: [
+        {
+          competencyName: 'Modelado y arquitectura',
+          difficulty: 'medium',
+          promptMarkdown: '¿Qué patrón permite desacoplar la lógica de préstamo del motor relacional?',
+          options: [
+            { label: 'A', contentMarkdown: 'Repositorio detrás de una interfaz.', isCorrect: true, explanation: 'Correcta: separa dominio de infraestructura.' },
+            { label: 'B', contentMarkdown: 'SQL embebido en cada vista.', isCorrect: false, explanation: 'Acopla presentación y almacenamiento.' },
+            { label: 'C', contentMarkdown: 'Singleton mutable global.', isCorrect: false, explanation: 'Dificulta pruebas aisladas.' },
+            { label: 'D', contentMarkdown: 'Copiar lógica en cada endpoint.', isCorrect: false, explanation: 'Duplica reglas de negocio.' },
+          ],
+          generalExplanation: 'El patrón Repositorio invierte la dependencia entre negocio y persistencia.',
+          studyTip: null,
+        },
+      ],
+    });
+
+    const mapped = validateAndMapExpertModuleBatch(profile, parsedWithNulls);
+    expect(mapped.questions).toHaveLength(1);
+    expect(mapped.questions[0]?.studyTip).toBeUndefined();
+
+    const parsedWithoutStimulus = generatedExpertModuleBatchSchema.parse({
+      stimulus: null,
+      questions: parsedWithNulls.questions,
+    });
+    expect(parsedWithoutStimulus.stimulus).toBeUndefined();
   });
 });

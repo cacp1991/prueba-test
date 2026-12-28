@@ -19,6 +19,12 @@ export function configureApp(app: INestApplication): void {
   const webOrigin = configService.get('WEB_ORIGIN', { infer: true });
   const nodeEnv = configService.get('NODE_ENV', { infer: true });
 
+  // Respect Render/reverse-proxy X-Forwarded-For so ThrottlerGuard scopes per real client IP.
+  const httpInstance = app.getHttpAdapter().getInstance() as {
+    set?: (key: string, value: unknown) => void;
+  };
+  httpInstance.set?.('trust proxy', 1);
+
   app.use(
     helmet({
       referrerPolicy: { policy: 'no-referrer' },

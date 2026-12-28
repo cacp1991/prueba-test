@@ -16,6 +16,8 @@ const booleanString = z
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  // Render injects PORT dynamically; falls back to API_PORT for local development.
+  PORT: z.coerce.number().int().positive().optional(),
   API_PORT: z.coerce.number().int().positive().default(3000),
   WEB_ORIGIN: z.string().default('http://localhost:4200'),
   SUPABASE_URL: optionalUrl,

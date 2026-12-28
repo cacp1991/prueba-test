@@ -466,7 +466,23 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
         this.logger.log(`Gemini responded using model "${model}"`);
         return text;
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
+        let message = err instanceof Error ? err.message : String(err);
+
+        // When only one Gemini model is configured, retry once on transient HTTP 503 overload.
+        if (models.length === 1 && message.includes('HTTP 503')) {
+          const delayMs = process.env['NODE_ENV'] === 'test' ? 0 : 600;
+          if (delayMs > 0) {
+            await new Promise((resolve) => setTimeout(resolve, delayMs));
+          }
+          try {
+            const retriedText = await this.callGeminiModel(apiKey, model, systemPrompt, userPrompt);
+            this.logger.log(`Gemini responded using model "${model}" on retry`);
+            return retriedText;
+          } catch (retryErr) {
+            message = retryErr instanceof Error ? retryErr.message : String(retryErr);
+          }
+        }
+
         errors.push(`${model}: ${message}`);
         const nextModel = models[i + 1];
         if (nextModel) {
@@ -550,7 +566,45 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
     systemPrompt: string,
     userPrompt: string,
   ): Promise<string> {
+    try {
+      return await this.requestGroqCompletion(apiKey, model, systemPrompt, userPrompt, true);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (message.includes('HTTP 400') && message.includes('json_validate_failed')) {
+        this.logger.warn(
+          `Groq model "${model}" failed strict JSON validation; retrying without response_format.`,
+        );
+        return this.requestGroqCompletion(apiKey, model, systemPrompt, userPrompt, false);
+      }
+      throw err;
+    }
+  }
+
+  private async requestGroqCompletion(
+    apiKey: string,
+    model: string,
+    systemPrompt: string,
+    userPrompt: string,
+    useStrictJsonFormat: boolean,
+  ): Promise<string> {
     const url = 'https://api.groq.com/openai/v1/chat/completions';
+    const isGptOss = model.toLowerCase().includes('gpt-oss');
+
+    const body: Record<string, unknown> = {
+      model,
+      temperature: 0.6,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+    };
+    if (useStrictJsonFormat) {
+      body['response_format'] = { type: 'json_object' };
+    }
+    if (isGptOss) {
+      body['reasoning_effort'] = 'low';
+      body['max_completion_tokens'] = 4096;
+    }
 
     const response = await fetch(url, {
       method: 'POST',
@@ -558,15 +612,7 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
       },
-      body: JSON.stringify({
-        model,
-        temperature: 0.6,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-      }),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(20_000),
     });
 

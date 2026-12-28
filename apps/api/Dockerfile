@@ -20,11 +20,14 @@ COPY packages/shared/package.json packages/shared/
 COPY apps/api/package.json apps/api/
 RUN npm ci --omit=dev --workspace=packages/shared --workspace=apps/api --include-workspace-root
 
-COPY --from=builder /app/packages/shared/dist packages/shared/dist
-COPY --from=builder /app/apps/api/dist apps/api/dist
+COPY --from=builder --chown=node:node /app/packages/shared/dist packages/shared/dist
+COPY --from=builder --chown=node:node /app/apps/api/dist apps/api/dist
+RUN chown -R node:node /app
+
+USER node
 
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:3000/api/v1/health || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD sh -c 'wget -qO- http://127.0.0.1:${PORT:-3000}/api/v1/health || exit 1'
 
 CMD ["node", "apps/api/dist/main.js"]
