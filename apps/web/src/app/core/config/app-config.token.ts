@@ -6,6 +6,7 @@ export interface AppEnvironmentConfig {
   readonly apiBaseUrl: string;
   readonly supabaseUrl: string;
   readonly supabaseAnonKey: string;
+  readonly googleClientId?: string;
 }
 
 export const APP_CONFIG = new InjectionToken<AppEnvironmentConfig>('APP_CONFIG', {

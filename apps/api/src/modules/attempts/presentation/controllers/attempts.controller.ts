@@ -85,8 +85,11 @@ export class AttemptsController {
     @Res() res: Response,
   ): Promise<void> {
     const { filename, buffer } = await this.exportAttemptPdfUseCase.execute(id, user.id);
+    const safeFilename = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Length', buffer.length);
     res.send(buffer);
   }

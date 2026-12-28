@@ -1026,7 +1026,9 @@ export class AppShellComponent implements OnInit {
   protected async continueWithGoogle(): Promise<void> {
     this.authLoading.set(true);
     this.authError.set(null);
-    const res = await this.authService.signInWithGoogle();
+    const pending = this.ui.pendingModuleAfterAuth();
+    const returnUrl = pending ? `/exams/start/${pending.slug}` : undefined;
+    const res = await this.authService.signInWithGoogle(returnUrl);
     if (res.error) {
       this.authError.set(res.error);
       this.authLoading.set(false);

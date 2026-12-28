@@ -44,7 +44,29 @@ export class SupabaseProfileAdapter implements ProfileRepository {
       .maybeSingle();
 
     if (existing) {
-      return this.mapRow(existing as ProfileRow);
+      const existingRow = existing as ProfileRow;
+      const patch: Record<string, unknown> = {};
+      // Backfill missing fields from OAuth providers (e.g. Google) without overwriting user edits.
+      if (!existingRow.avatar_url?.trim() && user.avatarUrl?.trim()) {
+        patch['avatar_url'] = user.avatarUrl.trim();
+      }
+      if (!existingRow.full_name?.trim() && user.fullName?.trim()) {
+        patch['full_name'] = user.fullName.trim();
+      }
+
+      if (Object.keys(patch).length > 0) {
+        const { data: updated } = await admin
+          .from('profiles')
+          .update(patch)
+          .eq('id', user.id)
+          .select('id, email, full_name, avatar_url, role, created_at, updated_at')
+          .maybeSingle();
+        if (updated) {
+          return this.mapRow(updated as ProfileRow);
+        }
+      }
+
+      return this.mapRow(existingRow);
     }
 
     const fallbackName = user.fullName || user.email.split('@')[0] || 'Estudiante';
