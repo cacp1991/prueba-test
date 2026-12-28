@@ -22,13 +22,13 @@ const envSchema = z.object({
   SUPABASE_ANON_KEY: optionalString,
   SUPABASE_SERVICE_ROLE_KEY: optionalString,
   GEMINI_API_KEY: optionalString,
-  GEMINI_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).default('gemini-2.0-flash')),
+  GEMINI_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).default('gemini-3.5-flash-lite')),
   GROQ_API_KEY: optionalString,
-  GROQ_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).default('llama-3.3-70b-versatile')),
+  GROQ_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).default('openai/gpt-oss-120b')),
   OPENROUTER_API_KEY: optionalString,
   OPENROUTER_MODEL: z.preprocess(
     emptyToUndefined,
-    z.string().min(1).default('meta-llama/llama-3.3-70b-instruct:free'),
+    z.string().min(1).default('openrouter/free'),
   ),
   // Prioridad de proveedores IA separados por coma (ej. "groq,openrouter,gemini")
   AI_PROVIDER_ORDER: z.preprocess(
