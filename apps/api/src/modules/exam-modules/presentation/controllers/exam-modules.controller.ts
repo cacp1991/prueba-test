@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { User } from '@supabase/supabase-js';
 import type { ExamModuleDetailDto, ExamModuleSummaryDto } from '@app/shared';
 import { CurrentUser } from '../../../../shared/infrastructure/decorators/current-user.decorator.js';
+import { OptionalSupabaseAuthGuard } from '../../../../shared/infrastructure/guards/optional-supabase-auth.guard.js';
 import { SupabaseAuthGuard } from '../../../../shared/infrastructure/guards/supabase-auth.guard.js';
 import {
   GetExamModuleDetailUseCase,
@@ -10,8 +11,6 @@ import {
 } from '../../application/use-cases/exam-modules.use-cases.js';
 
 @ApiTags('Exam Modules')
-@ApiBearerAuth()
-@UseGuards(SupabaseAuthGuard)
 @Controller('modules')
 export class ExamModulesController {
   constructor(
@@ -20,13 +19,16 @@ export class ExamModulesController {
   ) {}
 
   @Get()
-  @Header('Cache-Control', 'private, max-age=30')
-  @ApiOperation({ summary: 'List all 9 active Saber Pro modules with user progress stats' })
-  listModules(@CurrentUser() user: User): Promise<ExamModuleSummaryDto[]> {
-    return this.listModulesUseCase.execute(user.id);
+  @UseGuards(OptionalSupabaseAuthGuard)
+  @Header('Cache-Control', 'private, max-age=15')
+  @ApiOperation({ summary: 'List all 9 active Saber Pro modules (with user progress when signed in)' })
+  listModules(@CurrentUser() user?: User): Promise<ExamModuleSummaryDto[]> {
+    return this.listModulesUseCase.execute(user?.id);
   }
 
   @Get(':slug')
+  @ApiBearerAuth()
+  @UseGuards(SupabaseAuthGuard)
   @ApiOperation({ summary: 'Get module details, competencies, and study resources' })
   getModuleDetail(
     @Param('slug') slug: string,

@@ -38,6 +38,8 @@ export interface ExamModuleSummaryDto {
   icon: string;
   defaultQuestionCount: number;
   defaultDurationMinutes: number;
+  availableQuestionCount: number;
+  activeAttemptId: string | null;
   supportsEssay: boolean;
   isActive: boolean;
   sortOrder: number;

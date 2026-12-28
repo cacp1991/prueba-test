@@ -33,7 +33,7 @@ describe('Saber Pro API (e2e)', () => {
 
   it('rejects unauthenticated requests to protected endpoints with 401', async () => {
     await request(app.getHttpServer()).get('/api/v1/auth/me').expect(401);
-    await request(app.getHttpServer()).get('/api/v1/modules').expect(401);
+    await request(app.getHttpServer()).get('/api/v1/modules/lectura-critica').expect(401);
     await request(app.getHttpServer()).get('/api/v1/history').expect(401);
   });
 });

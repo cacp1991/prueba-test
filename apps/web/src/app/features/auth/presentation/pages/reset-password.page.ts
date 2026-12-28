@@ -11,6 +11,9 @@ import { AuthService } from '../../../../core/auth/services/auth.service';
   template: `
     <div class="auth-wrapper">
       <div class="auth-card card">
+        <a routerLink="/dashboard" class="wordmark-link">
+          <span class="wordmark">saber<span class="plus">+</span></span>
+        </a>
         <h1>Nueva contraseña</h1>
         <p class="subtitle">Define una nueva contraseña segura para tu cuenta.</p>
 
@@ -26,10 +29,19 @@ import { AuthService } from '../../../../core/auth/services/auth.service';
         <form [formGroup]="form" (ngSubmit)="submit()">
           <div class="form-field">
             <label for="reset-pass">Nueva contraseña (mínimo 8 caracteres)</label>
-            <input id="reset-pass" type="password" formControlName="password" placeholder="••••••••" />
+            <input
+              id="reset-pass"
+              type="password"
+              formControlName="password"
+              placeholder="Mínimo 8 caracteres"
+            />
           </div>
 
-          <button type="submit" class="btn btn-primary full-width" [disabled]="loading() || form.invalid">
+          <button
+            type="submit"
+            class="btn btn-primary full-width"
+            [disabled]="loading() || form.invalid"
+          >
             {{ loading() ? 'Guardando...' : 'Actualizar contraseña' }}
           </button>
         </form>
@@ -41,32 +53,42 @@ import { AuthService } from '../../../../core/auth/services/auth.service';
   styles: [
     `
       .auth-wrapper {
-        min-height: 100vh;
+        min-height: 100dvh;
         display: grid;
         place-items: center;
-        padding: 1.5rem;
+        padding: 24px;
+        background: var(--background);
       }
       .auth-card {
         width: 100%;
-        max-width: 420px;
-        padding: 2rem;
+        max-width: 440px;
+        padding: 32px;
+        border-radius: 14px;
+        box-shadow: var(--shadow-dialog);
+      }
+      .wordmark-link {
+        display: inline-flex;
+        text-decoration: none;
+        margin-bottom: 18px;
       }
       h1 {
-        margin: 0 0 0.25rem;
-        font-size: 1.4rem;
+        margin: 0 0 6px;
+        font-size: 24px;
+        font-weight: 700;
+        letter-spacing: -0.5px;
       }
       .subtitle {
-        margin: 0 0 1.25rem;
-        color: var(--text-muted);
-        font-size: 0.92rem;
+        margin: 0 0 22px;
+        color: var(--muted-foreground);
+        font-size: 14px;
       }
       .full-width {
         width: 100%;
       }
       .back-link {
-        margin: 1rem 0 0;
+        margin: 18px 0 0;
         text-align: center;
-        font-size: 0.9rem;
+        font-size: 13.5px;
       }
     `,
   ],

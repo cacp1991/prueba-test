@@ -177,12 +177,20 @@ export class SupabaseHistoryAdapter implements HistoryRepository {
     if (!originalData) throw new NotFoundDomainError('Original attempt not found.');
 
     const original = originalData as AttemptRow;
-    if (original.status !== 'completed') {
+    if (mode === 'retry_incorrect' && original.status !== 'completed') {
       throw new DomainError(
-        'Solo puedes repetir una prueba que ya haya finalizado.',
+        'Solo puedes repetir las preguntas falladas de una prueba que ya haya finalizado.',
         'ATTEMPT_NOT_COMPLETED',
         400,
       );
+    }
+
+    if (original.status === 'in_progress' && mode === 'retry_full') {
+      await admin
+        .from('exam_attempts')
+        .update({ status: 'expired' })
+        .eq('id', original.id)
+        .eq('user_id', userId);
     }
 
     let itemsQuery = admin

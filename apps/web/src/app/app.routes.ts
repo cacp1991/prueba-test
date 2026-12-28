@@ -10,7 +10,6 @@ export const routes: Routes = [
   {
     path: '',
     component: AppShellComponent,
-    canActivate: [authGuard],
     children: [
       {
         path: 'dashboard',
@@ -19,10 +18,12 @@ export const routes: Routes = [
       },
       {
         path: 'exams',
+        canActivate: [authGuard],
         loadChildren: () => import('./features/exam/exam.routes').then((m) => m.EXAM_ROUTES),
       },
       {
         path: 'history',
+        canActivate: [authGuard],
         loadChildren: () =>
           import('./features/history/history.routes').then((m) => m.HISTORY_ROUTES),
       },

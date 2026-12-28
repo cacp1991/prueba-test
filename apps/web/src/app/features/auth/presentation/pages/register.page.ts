@@ -11,11 +11,14 @@ import { AuthService } from '../../../../core/auth/services/auth.service';
   template: `
     <div class="auth-wrapper">
       <div class="auth-card card">
-        <div class="auth-header">
-          <span class="brand-mark">SP</span>
-          <h1>Crear cuenta</h1>
-          <p>Regístrate con correo (SMTP) o Google OAuth para guardar tus simulacros.</p>
-        </div>
+        <a routerLink="/dashboard" class="wordmark-link">
+          <span class="wordmark">saber<span class="plus">+</span></span>
+        </a>
+        <span class="eyebrow auth-eyebrow">TU SIGUIENTE PASO</span>
+        <h1>Empieza tu camino.</h1>
+        <p class="auth-lead">
+          Crea tu cuenta para guardar tu progreso, historial y reportes en PDF.
+        </p>
 
         @if (error(); as err) {
           <div class="alert alert-error" role="alert">{{ err }}</div>
@@ -30,7 +33,7 @@ import { AuthService } from '../../../../core/auth/services/auth.service';
 
         <form [formGroup]="form" (ngSubmit)="submit()">
           <div class="form-field">
-            <label for="reg-name">Nombre completo</label>
+            <label for="reg-name">Nombre</label>
             <input
               id="reg-name"
               type="text"
@@ -57,13 +60,17 @@ import { AuthService } from '../../../../core/auth/services/auth.service';
               id="reg-password"
               type="password"
               formControlName="password"
-              placeholder="••••••••"
+              placeholder="Mínimo 8 caracteres"
               autocomplete="new-password"
             />
           </div>
 
-          <button type="submit" class="btn btn-primary full-width" [disabled]="loading() || form.invalid">
-            {{ loading() ? 'Creando cuenta...' : 'Registrarme' }}
+          <button
+            type="submit"
+            class="btn btn-primary full-width"
+            [disabled]="loading() || form.invalid"
+          >
+            {{ loading() ? 'Creando cuenta...' : 'Crear mi cuenta' }}
           </button>
         </form>
 
@@ -71,15 +78,15 @@ import { AuthService } from '../../../../core/auth/services/auth.service';
 
         <button
           type="button"
-          class="btn btn-secondary full-width"
+          class="btn btn-outline full-width"
           [disabled]="loading()"
           (click)="registerWithGoogle()"
         >
-          Continuar con Google OAuth
+          Continuar con Google
         </button>
 
         <p class="auth-footer">
-          ¿Ya tienes cuenta? <a routerLink="/auth/login">Inicia sesión</a>
+          ¿Ya tienes una cuenta? <a routerLink="/auth/login">Iniciar sesión</a>
         </p>
       </div>
     </div>
@@ -87,41 +94,38 @@ import { AuthService } from '../../../../core/auth/services/auth.service';
   styles: [
     `
       .auth-wrapper {
-        min-height: 100vh;
+        min-height: 100dvh;
         display: grid;
         place-items: center;
-        padding: 1.5rem;
-        background: linear-gradient(135deg, #eef2ff 0%, #f8fafc 60%);
+        padding: 24px;
+        background: var(--background);
       }
       .auth-card {
         width: 100%;
         max-width: 440px;
-        padding: 2rem;
-        box-shadow: var(--shadow-md);
+        padding: 32px;
+        border-radius: 14px;
+        box-shadow: var(--shadow-dialog);
       }
-      .auth-header {
-        text-align: center;
-        margin-bottom: 1.5rem;
-      }
-      .auth-header h1 {
-        margin: 0.75rem 0 0.25rem;
-        font-size: 1.5rem;
-      }
-      .auth-header p {
-        margin: 0;
-        color: var(--text-muted);
-        font-size: 0.92rem;
-      }
-      .brand-mark {
+      .wordmark-link {
         display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 44px;
-        height: 44px;
-        border-radius: 12px;
-        background: var(--primary);
-        color: #ffffff;
-        font-weight: 800;
+        text-decoration: none;
+        margin-bottom: 18px;
+      }
+      .auth-eyebrow {
+        display: flex;
+        margin-bottom: 8px;
+      }
+      .auth-card h1 {
+        margin: 0 0 6px;
+        font-size: 26px;
+        font-weight: 700;
+        letter-spacing: -0.6px;
+      }
+      .auth-lead {
+        margin: 0 0 22px;
+        font-size: 14px;
+        color: var(--muted-foreground);
       }
       .full-width {
         width: 100%;
@@ -129,10 +133,10 @@ import { AuthService } from '../../../../core/auth/services/auth.service';
       .divider {
         display: flex;
         align-items: center;
-        gap: 0.75rem;
-        margin: 1.25rem 0;
-        color: var(--text-muted);
-        font-size: 0.82rem;
+        gap: 12px;
+        margin: 18px 0;
+        color: var(--muted-foreground);
+        font-size: 12px;
       }
       .divider::before,
       .divider::after {
@@ -142,10 +146,14 @@ import { AuthService } from '../../../../core/auth/services/auth.service';
         background: var(--border);
       }
       .auth-footer {
-        margin: 1.25rem 0 0;
+        margin: 18px 0 0;
         text-align: center;
-        font-size: 0.9rem;
-        color: var(--text-muted);
+        font-size: 13.5px;
+        color: var(--muted-foreground);
+      }
+      .auth-footer a {
+        color: var(--foreground);
+        font-weight: 600;
       }
     `,
   ],
