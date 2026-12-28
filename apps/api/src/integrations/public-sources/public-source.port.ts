@@ -4,6 +4,7 @@ import type {
   ImportStudyResourceDto,
   PublicSourceName,
 } from '@app/shared';
+import type { GenerationContext } from '../ai-generator/question-similarity.util.js';
 
 export interface GeneratedContentBatch {
   source: PublicSourceName;
@@ -14,5 +15,9 @@ export interface GeneratedContentBatch {
 
 export interface ContentSourcePort {
   readonly sourceName: PublicSourceName;
-  fetchBatch(moduleSlug: string, count: number): Promise<GeneratedContentBatch>;
+  fetchBatch(
+    moduleSlug: string,
+    count: number,
+    context?: GenerationContext,
+  ): Promise<GeneratedContentBatch>;
 }

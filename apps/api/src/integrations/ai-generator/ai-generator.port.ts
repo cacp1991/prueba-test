@@ -3,6 +3,9 @@ import type {
   QuantitativeDatasetInput,
   VerifiedQuantitativeSeed,
 } from '../quantitative-engine/quantitative-math.engine.js';
+import type { GenerationContext } from './question-similarity.util.js';
+
+export type { GenerationContext };
 
 export const AI_QUESTION_GENERATOR_PORT = Symbol('AI_QUESTION_GENERATOR_PORT');
 
@@ -31,15 +34,28 @@ export interface GeneratedQuantitativeBatch {
   tsFallbackCount: number;
 }
 
+export interface GeneratedExpertModuleBatch {
+  provider: AiProviderName;
+  stimuli: ImportStimulusDto[];
+  questions: ImportQuestionDto[];
+}
+
 export interface AiQuestionGeneratorPort {
   isConfigured(): boolean;
   generateCriticalReadingQuestions(
     passage: RawPassageInput,
     questionCount?: number,
+    context?: GenerationContext,
   ): Promise<GeneratedReadingBatch>;
   generateQuantitativeQuestions(
     dataset: QuantitativeDatasetInput,
     verifiedSeeds: VerifiedQuantitativeSeed[],
     questionCount?: number,
+    context?: GenerationContext,
   ): Promise<GeneratedQuantitativeBatch>;
+  generateExpertModuleQuestions(
+    moduleSlug: string,
+    questionCount?: number,
+    context?: GenerationContext,
+  ): Promise<GeneratedExpertModuleBatch>;
 }

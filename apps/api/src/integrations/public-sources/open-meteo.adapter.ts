@@ -3,7 +3,12 @@ import { ConfigService } from '@nestjs/config';
 import {
   AI_QUESTION_GENERATOR_PORT,
   type AiQuestionGeneratorPort,
+  type GenerationContext,
 } from '../ai-generator/ai-generator.port.js';
+import {
+  filterNovelQuestions,
+  isTitleRepeated,
+} from '../ai-generator/question-similarity.util.js';
 import {
   buildDeterministicBatchFromDataset,
   buildVerifiedSeedsFromSeries,
@@ -11,6 +16,7 @@ import {
   type QuantitativeDatasetInput,
   type QuantitativeSeriesRow,
 } from '../quantitative-engine/quantitative-math.engine.js';
+import { TtlResponseCache } from './http-cache-retry.util.js';
 import type { ContentSourcePort, GeneratedContentBatch } from './public-source.port.js';
 
 interface OpenMeteoCity {
@@ -79,10 +85,16 @@ const ENGINEERING_DAILY_METRICS: OpenMeteoMetric[] = [
  * Suministra series diarias **en tiempo real** (últimos 5 días) orientadas a contextos
  * de ingeniería energética, ambiental, civil y térmica en Colombia.
  */
+const OPEN_METEO_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hora
+
 @Injectable()
 export class OpenMeteoSourceAdapter implements ContentSourcePort {
   readonly sourceName = 'openmeteo' as const;
   private readonly logger = new Logger(OpenMeteoSourceAdapter.name);
+  private readonly seriesCache = new TtlResponseCache<QuantitativeSeriesRow[]>(
+    OPEN_METEO_CACHE_TTL_MS,
+    36,
+  );
 
   constructor(
     private readonly configService: ConfigService,
@@ -90,7 +102,11 @@ export class OpenMeteoSourceAdapter implements ContentSourcePort {
     private readonly aiGenerator: AiQuestionGeneratorPort,
   ) {}
 
-  async fetchBatch(moduleSlug: string, count: number): Promise<GeneratedContentBatch> {
+  async fetchBatch(
+    moduleSlug: string,
+    count: number,
+    context?: GenerationContext,
+  ): Promise<GeneratedContentBatch> {
     const baseUrl =
       this.configService.get<string>('OPENMETEO_BASE_URL') ?? 'https://api.open-meteo.com/v1';
     const targetDatasets = Math.min(Math.max(count, 1), 2);
@@ -117,7 +133,7 @@ export class OpenMeteoSourceAdapter implements ContentSourcePort {
         `&daily=${encodeURIComponent(metric.param)}` +
         `&past_days=5&forecast_days=1&timezone=America%2FBogota`;
 
-      const rows = await this.fetchDailyRows(apiUrl, metric);
+      const rows = await this.fetchDailyRows(`${city.name}:${metric.param}`, apiUrl, metric);
       if (rows.length < 4) {
         failedAttempts += 1;
         continue;
@@ -125,8 +141,12 @@ export class OpenMeteoSourceAdapter implements ContentSourcePort {
 
       const firstDate = rows[0]!.label;
       const lastDate = rows[rows.length - 1]!.label;
+      const fullTitle = `${metric.titlePrefix} ${city.name} (${firstDate} a ${lastDate})`;
+      if (isTitleRepeated(fullTitle, context?.previousStimulusTitles ?? [])) {
+        continue;
+      }
       const dataset: QuantitativeDatasetInput = {
-        title: `${metric.titlePrefix} ${city.name} (${firstDate} a ${lastDate})`,
+        title: fullTitle,
         contextIntro: metric.contextIntro,
         labelColumn: 'Fecha',
         valueColumn: metric.valueColumn,
@@ -159,9 +179,15 @@ export class OpenMeteoSourceAdapter implements ContentSourcePort {
 
       if (moduleSlug === 'razonamiento-cuantitativo' && this.aiGenerator.isConfigured()) {
         try {
-          const generated = await this.aiGenerator.generateQuantitativeQuestions(dataset, seeds, 3);
-          stimuli.push(generated.stimulus);
-          questions.push(...generated.questions);
+          const generated = await this.aiGenerator.generateQuantitativeQuestions(
+            dataset,
+            seeds,
+            3,
+            context,
+          );
+          const filtered = filterNovelQuestions(generated.questions, [generated.stimulus], context);
+          stimuli.push(...filtered.stimuli);
+          questions.push(...filtered.questions);
           this.logger.log(
             `Open-Meteo ${city.name}/${metric.param}: ${generated.aiAcceptedCount} AI-verified, ${generated.tsFallbackCount} TS-fallback (${generated.provider}).`,
           );
@@ -174,8 +200,13 @@ export class OpenMeteoSourceAdapter implements ContentSourcePort {
       }
 
       const deterministic = buildDeterministicBatchFromDataset(dataset, 3, true);
-      stimuli.push(deterministic.stimulus);
-      questions.push(...deterministic.questions);
+      const filteredDet = filterNovelQuestions(
+        deterministic.questions,
+        [deterministic.stimulus],
+        context,
+      );
+      stimuli.push(...filteredDet.stimuli);
+      questions.push(...filteredDet.questions);
     }
 
     return {
@@ -187,9 +218,15 @@ export class OpenMeteoSourceAdapter implements ContentSourcePort {
   }
 
   private async fetchDailyRows(
+    cacheKey: string,
     apiUrl: string,
     metric: OpenMeteoMetric,
   ): Promise<QuantitativeSeriesRow[]> {
+    const cached = this.seriesCache.getFresh(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
     try {
       const response = await fetch(apiUrl, {
         headers: { 'User-Agent': 'SaberProSimulator/1.0' },
@@ -198,14 +235,14 @@ export class OpenMeteoSourceAdapter implements ContentSourcePort {
 
       if (!response.ok) {
         this.logger.warn(`Open-Meteo HTTP ${response.status} for metric ${metric.param}`);
-        return [];
+        return this.seriesCache.getStale(cacheKey) ?? [];
       }
 
       const payload = (await response.json()) as OpenMeteoDailyResponse;
       const dates = payload.daily?.time;
       const rawValues = payload.daily?.[metric.param];
       if (!Array.isArray(dates) || !Array.isArray(rawValues)) {
-        return [];
+        return this.seriesCache.getStale(cacheKey) ?? [];
       }
 
       const rows: QuantitativeSeriesRow[] = [];
@@ -227,12 +264,16 @@ export class OpenMeteoSourceAdapter implements ContentSourcePort {
         }
       }
 
-      return rows.slice(-5);
+      const recent = rows.slice(-5);
+      if (recent.length > 0) {
+        this.seriesCache.set(cacheKey, recent);
+      }
+      return recent;
     } catch (err) {
       this.logger.warn(
         `Open-Meteo request failed for ${metric.param}: ${err instanceof Error ? err.message : String(err)}`,
       );
-      return [];
+      return this.seriesCache.getStale(cacheKey) ?? [];
     }
   }
 }

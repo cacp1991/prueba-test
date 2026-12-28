@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import type { PublicSourceName } from '@app/shared';
+import type { GenerationContext } from '../ai-generator/question-similarity.util.js';
 import { ParametricQuestionGenerator } from '../parametric-generator/parametric-question.generator.js';
+import { AiExpertSourceAdapter } from './ai-expert.adapter.js';
 import { DatamuseEnglishSourceAdapter } from './datamuse-english.adapter.js';
 import { DatosGovSourceAdapter } from './datos-gov.adapter.js';
 import { GutendexSourceAdapter } from './gutendex.adapter.js';
@@ -23,6 +25,7 @@ export class PublicSourcesRegistry {
     worldBankAdapter: WorldBankSourceAdapter,
     datosGovAdapter: DatosGovSourceAdapter,
     openMeteoAdapter: OpenMeteoSourceAdapter,
+    aiExpertAdapter: AiExpertSourceAdapter,
   ) {
     this.adapters = new Map<PublicSourceName, ContentSourcePort>([
       ['wikipedia', wikipediaAdapter],
@@ -32,10 +35,16 @@ export class PublicSourcesRegistry {
       ['worldbank', worldBankAdapter],
       ['datosgov', datosGovAdapter],
       ['openmeteo', openMeteoAdapter],
+      ['ai_expert', aiExpertAdapter],
     ]);
   }
 
-  async fetch(source: PublicSourceName, moduleSlug: string, count: number): Promise<GeneratedContentBatch> {
+  async fetch(
+    source: PublicSourceName,
+    moduleSlug: string,
+    count: number,
+    context?: GenerationContext,
+  ): Promise<GeneratedContentBatch> {
     if (source === 'parametric') {
       if (!this.parametricGenerator.supports(moduleSlug)) {
         return { source: 'parametric', stimuli: [], questions: [], resources: [] };
@@ -54,6 +63,6 @@ export class PublicSourcesRegistry {
       return { source, stimuli: [], questions: [], resources: [] };
     }
 
-    return adapter.fetchBatch(moduleSlug, count);
+    return adapter.fetchBatch(moduleSlug, count, context);
   }
 }

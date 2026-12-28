@@ -41,6 +41,9 @@ const envSchema = z.object({
     emptyToUndefined,
     z.string().url().default('https://gutendex.com'),
   ),
+  GUTENDEX_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
+  GUTENDEX_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
+  GUTENDEX_CACHE_TTL_MS: z.coerce.number().int().positive().default(21_600_000),
   // Capa 1 — Fuentes abiertas para Razonamiento Cuantitativo
   WORLDBANK_BASE_URL: z.preprocess(
     emptyToUndefined,

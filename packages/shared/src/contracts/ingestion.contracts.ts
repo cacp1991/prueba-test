@@ -9,7 +9,8 @@ export type PublicSourceName =
   | 'gutendex'
   | 'worldbank'
   | 'datosgov'
-  | 'openmeteo';
+  | 'openmeteo'
+  | 'ai_expert';
 
 export interface ImportQuestionOptionDto {
   label: string;

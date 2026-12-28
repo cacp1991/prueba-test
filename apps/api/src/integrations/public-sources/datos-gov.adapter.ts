@@ -3,7 +3,12 @@ import { ConfigService } from '@nestjs/config';
 import {
   AI_QUESTION_GENERATOR_PORT,
   type AiQuestionGeneratorPort,
+  type GenerationContext,
 } from '../ai-generator/ai-generator.port.js';
+import {
+  filterNovelQuestions,
+  isTitleRepeated,
+} from '../ai-generator/question-similarity.util.js';
 import {
   buildDeterministicBatchFromDataset,
   buildVerifiedSeedsFromSeries,
@@ -11,6 +16,7 @@ import {
   type QuantitativeDatasetInput,
   type QuantitativeSeriesRow,
 } from '../quantitative-engine/quantitative-math.engine.js';
+import { TtlResponseCache } from './http-cache-retry.util.js';
 import type { ContentSourcePort, GeneratedContentBatch } from './public-source.port.js';
 
 interface DatosGovDatasetSpec {
@@ -113,10 +119,16 @@ const DATOS_GOV_DATASETS: DatosGovDatasetSpec[] = [
  * Soporta token Socrata opcional (`DATOS_GOV_APP_TOKEN`) para ampliar límites de tasa y
  * siempre valida las operaciones matemáticas en TypeScript antes de persistir preguntas.
  */
+const DATOS_GOV_CACHE_TTL_MS = 2 * 60 * 60 * 1000; // 2 horas
+
 @Injectable()
 export class DatosGovSourceAdapter implements ContentSourcePort {
   readonly sourceName = 'datosgov' as const;
   private readonly logger = new Logger(DatosGovSourceAdapter.name);
+  private readonly datasetCache = new TtlResponseCache<QuantitativeSeriesRow[]>(
+    DATOS_GOV_CACHE_TTL_MS,
+    20,
+  );
 
   constructor(
     private readonly configService: ConfigService,
@@ -124,7 +136,11 @@ export class DatosGovSourceAdapter implements ContentSourcePort {
     private readonly aiGenerator: AiQuestionGeneratorPort,
   ) {}
 
-  async fetchBatch(moduleSlug: string, count: number): Promise<GeneratedContentBatch> {
+  async fetchBatch(
+    moduleSlug: string,
+    count: number,
+    context?: GenerationContext,
+  ): Promise<GeneratedContentBatch> {
     const baseUrl =
       this.configService.get<string>('DATOS_GOV_BASE_URL') ?? 'https://www.datos.gov.co/resource';
     const appToken = this.configService.get<string>('DATOS_GOV_APP_TOKEN');
@@ -138,6 +154,10 @@ export class DatosGovSourceAdapter implements ContentSourcePort {
     for (const spec of shuffled) {
       if (stimuli.length >= targetDatasets) {
         break;
+      }
+
+      if (isTitleRepeated(spec.title, context?.previousStimulusTitles ?? [])) {
+        continue;
       }
 
       const apiUrl = `${baseUrl.replace(/\/$/, '')}/${spec.id}.json?${spec.queryParams}`;
@@ -177,9 +197,15 @@ export class DatosGovSourceAdapter implements ContentSourcePort {
 
       if (moduleSlug === 'razonamiento-cuantitativo' && this.aiGenerator.isConfigured()) {
         try {
-          const generated = await this.aiGenerator.generateQuantitativeQuestions(dataset, seeds, 3);
-          stimuli.push(generated.stimulus);
-          questions.push(...generated.questions);
+          const generated = await this.aiGenerator.generateQuantitativeQuestions(
+            dataset,
+            seeds,
+            3,
+            context,
+          );
+          const filtered = filterNovelQuestions(generated.questions, [generated.stimulus], context);
+          stimuli.push(...filtered.stimuli);
+          questions.push(...filtered.questions);
           this.logger.log(
             `datos.gov.co ${spec.id}: ${generated.aiAcceptedCount} AI-verified, ${generated.tsFallbackCount} TS-fallback (${generated.provider}).`,
           );
@@ -192,8 +218,13 @@ export class DatosGovSourceAdapter implements ContentSourcePort {
       }
 
       const deterministic = buildDeterministicBatchFromDataset(dataset, 3, true);
-      stimuli.push(deterministic.stimulus);
-      questions.push(...deterministic.questions);
+      const filteredDet = filterNovelQuestions(
+        deterministic.questions,
+        [deterministic.stimulus],
+        context,
+      );
+      stimuli.push(...filteredDet.stimuli);
+      questions.push(...filteredDet.questions);
     }
 
     return {
@@ -209,6 +240,12 @@ export class DatosGovSourceAdapter implements ContentSourcePort {
     spec: DatosGovDatasetSpec,
     appToken?: string,
   ): Promise<QuantitativeSeriesRow[]> {
+    const cacheKey = `${spec.id}:${spec.queryParams}`;
+    const cached = this.datasetCache.getFresh(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
     try {
       const headers: Record<string, string> = {
         'User-Agent': 'SaberProSimulator/1.0',
@@ -225,20 +262,24 @@ export class DatosGovSourceAdapter implements ContentSourcePort {
 
       if (!response.ok) {
         this.logger.warn(`datos.gov.co HTTP ${response.status} for dataset ${spec.id}`);
-        return [];
+        return this.datasetCache.getStale(cacheKey) ?? [];
       }
 
       const raw: unknown = await response.json();
       if (!Array.isArray(raw)) {
-        return [];
+        return this.datasetCache.getStale(cacheKey) ?? [];
       }
 
-      return spec.parseRows(raw as Record<string, unknown>[]);
+      const rows = spec.parseRows(raw as Record<string, unknown>[]);
+      if (rows.length > 0) {
+        this.datasetCache.set(cacheKey, rows);
+      }
+      return rows;
     } catch (err) {
       this.logger.warn(
         `datos.gov.co request failed for ${spec.id}: ${err instanceof Error ? err.message : String(err)}`,
       );
-      return [];
+      return this.datasetCache.getStale(cacheKey) ?? [];
     }
   }
 }

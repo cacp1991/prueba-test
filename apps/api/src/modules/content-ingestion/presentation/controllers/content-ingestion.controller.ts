@@ -23,6 +23,7 @@ const VALID_SOURCES: PublicSourceName[] = [
   'worldbank',
   'datosgov',
   'openmeteo',
+  'ai_expert',
 ];
 
 @ApiTags('Content Ingestion (Admin)')

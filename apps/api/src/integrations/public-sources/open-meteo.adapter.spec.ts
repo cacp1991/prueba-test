@@ -31,6 +31,7 @@ describe('OpenMeteoSourceAdapter', () => {
       isConfigured: () => false,
       generateCriticalReadingQuestions: vi.fn(),
       generateQuantitativeQuestions,
+      generateExpertModuleQuestions: vi.fn(),
     };
 
     const adapter = new OpenMeteoSourceAdapter(createConfig(), aiMock);
@@ -58,6 +59,7 @@ describe('OpenMeteoSourceAdapter', () => {
       isConfigured: () => true,
       generateCriticalReadingQuestions: vi.fn(),
       generateQuantitativeQuestions,
+      generateExpertModuleQuestions: vi.fn(),
     };
 
     const adapter = new OpenMeteoSourceAdapter(createConfig(), aiMock);
@@ -80,6 +82,7 @@ describe('OpenMeteoSourceAdapter', () => {
       isConfigured: () => false,
       generateCriticalReadingQuestions: vi.fn(),
       generateQuantitativeQuestions: vi.fn(),
+      generateExpertModuleQuestions: vi.fn(),
     };
 
     const adapter = new OpenMeteoSourceAdapter(createConfig(), aiMock);

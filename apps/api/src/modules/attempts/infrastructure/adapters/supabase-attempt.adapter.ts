@@ -12,6 +12,7 @@ import type {
   DifficultyLevel,
   EssayEvaluationDto,
   ModuleCategory,
+  PublicSourceName,
   QuestionType,
   ResourceType,
   ReviewedOptionDto,
@@ -23,7 +24,9 @@ import type {
 import {
   AI_QUESTION_GENERATOR_PORT,
   type AiQuestionGeneratorPort,
+  type GenerationContext,
 } from '../../../../integrations/ai-generator/ai-generator.port.js';
+import { filterNovelQuestions } from '../../../../integrations/ai-generator/question-similarity.util.js';
 import {
   ESSAY_EVALUATOR_PORT,
   type EssayEvaluatorPort,
@@ -141,6 +144,8 @@ const OPTION_LABELS = ['A', 'B', 'C', 'D', 'E', 'F'];
 export class SupabaseAttemptsAdapter implements AttemptsRepository {
   private readonly randomizer = new ExamRandomizerService();
   private readonly logger = new Logger(SupabaseAttemptsAdapter.name);
+  /** Evita ejecutar múltiples sincronizaciones externas en paralelo para el mismo módulo. */
+  private readonly replenishInFlight = new Set<string>();
 
   constructor(
     private readonly supabaseService: SupabaseService,
@@ -169,22 +174,37 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
 
     const mod = modData as ModuleRow;
 
-    // Generate fresh zero-token parametric items (6 varied engineering items for RC, 2 for other modules)
+    // 1. Consulta SIEMPRE el último intento del usuario en este módulo antes de generar
+    //    nuevas preguntas (solo aplica a pruebas nuevas; retomar/repetir usa su propio flujo).
+    const { recentlySeenIds, generationContext } = await this.loadLastAttemptContext(
+      userId,
+      mod.id,
+    );
+
+    // 2. Genera ítems paramétricos frescos (sin esperar APIs externas) filtrando similitud
+    //    respecto al último intento.
     if (this.parametricGenerator.supports(mod.slug)) {
       const freshCount = mod.slug === 'razonamiento-cuantitativo' ? 6 : 2;
       const freshBatch = this.parametricGenerator.generateBatchForModule(mod.slug, freshCount);
-      await this.ingestionRepo.importPayload(
-        {
-          moduleSlug: mod.slug,
-          stimuli: freshBatch.stimuli,
-          questions: freshBatch.questions,
-        },
-        'parametric',
-        userId,
+      const filteredFresh = filterNovelQuestions(
+        freshBatch.questions,
+        freshBatch.stimuli,
+        generationContext,
       );
+      if (filteredFresh.questions.length > 0) {
+        await this.ingestionRepo.importPayload(
+          {
+            moduleSlug: mod.slug,
+            stimuli: filteredFresh.stimuli,
+            questions: filteredFresh.questions,
+          },
+          'parametric',
+          userId,
+        );
+      }
     }
 
-    // Fetch candidate questions (integral module draws from all non-essay active modules)
+    // 3. Consulta el banco activo del módulo.
     const questionsQuery = admin
       .from('questions')
       .select('id, module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip')
@@ -195,9 +215,32 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
     if (qErr) throw new Error(qErr.message);
 
     let candidateRows = (qData ?? []) as QuestionRow[];
-    const autoReplenishSupported =
-      mod.slug === 'lectura-critica' || mod.slug === 'razonamiento-cuantitativo';
-    if (candidateRows.length === 0 && !autoReplenishSupported) {
+    const lcMinBankSize = this.configService.get<number>('LECTURA_CRITICA_MIN_BANK_SIZE') ?? 20;
+    const rcMinBankSize =
+      this.configService.get<number>('RAZONAMIENTO_CUANTITATIVO_MIN_BANK_SIZE') ?? 20;
+    const lcAutoGenerate = this.configService.get<boolean>('LECTURA_CRITICA_AUTO_GENERATE') ?? true;
+    const rcAutoGenerate =
+      this.configService.get<boolean>('RAZONAMIENTO_CUANTITATIVO_AUTO_GENERATE') ?? true;
+    const lcMinUnseen = this.configService.get<number>('LECTURA_CRITICA_MIN_UNSEEN') ?? 10;
+    const rcMinUnseen =
+      this.configService.get<number>('RAZONAMIENTO_CUANTITATIVO_MIN_UNSEEN') ?? 10;
+
+    const defaultModuleCount =
+      mod.slug === 'lectura-critica'
+        ? Math.max(mod.default_question_count, lcMinBankSize)
+        : mod.slug === 'razonamiento-cuantitativo'
+          ? Math.max(mod.default_question_count, rcMinBankSize)
+          : mod.default_question_count;
+    const targetDesiredCount = requestedCount ?? defaultModuleCount;
+
+    const autoReplenishEnabled =
+      mod.slug === 'lectura-critica'
+        ? lcAutoGenerate
+        : mod.slug === 'razonamiento-cuantitativo'
+          ? rcAutoGenerate
+          : this.aiGenerator.isConfigured();
+
+    if (candidateRows.length === 0 && !autoReplenishEnabled) {
       throw new DomainError(
         `No hay preguntas activas disponibles para el módulo "${mod.name}".`,
         'EMPTY_QUESTION_BANK',
@@ -205,123 +248,31 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
       );
     }
 
-    const recentAttemptsRes = await admin
-      .from('exam_attempts')
-      .select('id')
-      .eq('user_id', userId)
-      .eq('module_id', mod.id)
-      .order('created_at', { ascending: false })
-      .limit(10);
-
-    const recentlySeenIds = new Set<string>();
-    const recentAttemptIds = ((recentAttemptsRes.data ?? []) as Array<{ id: string }>).map(
-      (a) => a.id,
-    );
-    if (recentAttemptIds.length > 0) {
-      const { data: recentItems } = await admin
-        .from('attempt_items')
-        .select('question_id')
-        .in('attempt_id', recentAttemptIds);
-      for (const item of (recentItems ?? []) as Array<{ question_id: string }>) {
-        recentlySeenIds.add(item.question_id);
-      }
-    }
-
-    // Auto-replenish Lectura Crítica via Layer 1 (Gutendex/OpenAlex) + Layer 2 (Gemini/Groq)
-    // when bank size < LECTURA_CRITICA_MIN_BANK_SIZE or unseen items drop below threshold.
-    const autoGenerate = this.configService.get<boolean>('LECTURA_CRITICA_AUTO_GENERATE') ?? true;
-    const minBankSize = this.configService.get<number>('LECTURA_CRITICA_MIN_BANK_SIZE') ?? 20;
-    const minUnseen = this.configService.get<number>('LECTURA_CRITICA_MIN_UNSEEN') ?? 10;
     const unseenCount = candidateRows.filter((q) => !recentlySeenIds.has(q.id)).length;
-    const targetNeeded = Math.max(requestedCount ?? mod.default_question_count, minUnseen);
+    const minBankForModule =
+      mod.slug === 'lectura-critica'
+        ? lcMinBankSize
+        : mod.slug === 'razonamiento-cuantitativo'
+          ? rcMinBankSize
+          : targetDesiredCount;
+    const minUnseenForModule =
+      mod.slug === 'lectura-critica'
+        ? Math.max(targetDesiredCount, lcMinUnseen)
+        : mod.slug === 'razonamiento-cuantitativo'
+          ? Math.max(targetDesiredCount, rcMinUnseen)
+          : Math.max(targetDesiredCount, mod.supports_essay ? 1 : 3);
 
-    if (
-      mod.slug === 'lectura-critica' &&
-      autoGenerate &&
-      this.aiGenerator.isConfigured() &&
-      (candidateRows.length < minBankSize || unseenCount < targetNeeded)
-    ) {
-      const sources: Array<'gutendex' | 'openalex'> =
-        Math.random() < 0.5 ? ['gutendex', 'openalex'] : ['openalex', 'gutendex'];
+    const needsReplenish =
+      candidateRows.length < minBankForModule || unseenCount < minUnseenForModule;
 
-      for (const source of sources) {
-        try {
-          const result = await this.ingestionRepo.syncPublicSource(
-            source,
-            'lectura-critica',
-            1,
-            userId,
-          );
-          if (result.itemsCreated > 0) {
-            const { data: refreshed } = await admin
-              .from('questions')
-              .select('id, module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip')
-              .eq('is_active', true)
-              .eq('module_id', mod.id);
-            candidateRows = (refreshed ?? []) as QuestionRow[];
-            break;
-          }
-        } catch (err) {
-          this.logger.warn(
-            `Auto-replenish via ${source} failed for lectura-critica: ${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
-      }
-    }
+    // 4. Reposición inteligente y sin repetición para TODOS los módulos activos.
+    if (mod.slug === 'razonamiento-cuantitativo' && rcAutoGenerate && needsReplenish) {
+      const rcSources = this.getPreferredSourcesForModule(mod.slug);
+      this.scheduleBackgroundReplenish(mod.slug, rcSources, 2, userId, generationContext);
 
-    // Auto-replenish Razonamiento Cuantitativo via live open data (Open-Meteo / Banco Mundial / datos.gov.co)
-    // with TypeScript arithmetic validation and fresh engineering parametric items.
-    const rcAutoGenerate =
-      this.configService.get<boolean>('RAZONAMIENTO_CUANTITATIVO_AUTO_GENERATE') ?? true;
-    const rcMinBankSize =
-      this.configService.get<number>('RAZONAMIENTO_CUANTITATIVO_MIN_BANK_SIZE') ?? 20;
-    const rcMinUnseen =
-      this.configService.get<number>('RAZONAMIENTO_CUANTITATIVO_MIN_UNSEEN') ?? 10;
-    let rcUnseenCount = candidateRows.filter((q) => !recentlySeenIds.has(q.id)).length;
-    const rcTargetNeeded = Math.max(requestedCount ?? mod.default_question_count, rcMinUnseen);
-
-    if (
-      mod.slug === 'razonamiento-cuantitativo' &&
-      rcAutoGenerate &&
-      (candidateRows.length < rcMinBankSize || rcUnseenCount < rcTargetNeeded)
-    ) {
-      const rcSources: Array<'openmeteo' | 'worldbank' | 'datosgov'> = [
-        'openmeteo',
-        'worldbank',
-        'datosgov',
-      ];
-      rcSources.sort(() => Math.random() - 0.5);
-      let syncedSources = 0;
-
-      for (const source of rcSources) {
-        if (syncedSources >= 2) break;
-        try {
-          const result = await this.ingestionRepo.syncPublicSource(
-            source,
-            'razonamiento-cuantitativo',
-            1,
-            userId,
-          );
-          if (result.itemsCreated > 0) {
-            syncedSources += 1;
-            const { data: refreshed } = await admin
-              .from('questions')
-              .select('id, module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip')
-              .eq('is_active', true)
-              .eq('module_id', mod.id);
-            candidateRows = (refreshed ?? []) as QuestionRow[];
-            rcUnseenCount = candidateRows.filter((q) => !recentlySeenIds.has(q.id)).length;
-          }
-        } catch (err) {
-          this.logger.warn(
-            `Auto-replenish via ${source} failed for razonamiento-cuantitativo: ${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
-      }
-
-      // Completa con tablas y ejercicios de ingeniería TS si aún faltan preguntas nuevas o para llegar a 20.
+      // Completa al instante con el motor local TS (0 espera de red) evitando el último intento.
       const bankDeficit = Math.max(0, rcMinBankSize - candidateRows.length);
-      const unseenDeficit = Math.max(0, rcTargetNeeded - rcUnseenCount);
+      const unseenDeficit = Math.max(0, minUnseenForModule - unseenCount);
       const toGenerate = Math.min(Math.max(bankDeficit, unseenDeficit), 10);
 
       if (toGenerate > 0) {
@@ -329,21 +280,63 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
           'razonamiento-cuantitativo',
           toGenerate,
         );
-        await this.ingestionRepo.importPayload(
-          {
-            moduleSlug: 'razonamiento-cuantitativo',
-            stimuli: fallbackBatch.stimuli,
-            questions: fallbackBatch.questions,
-          },
-          'parametric',
-          userId,
+        const filteredFallback = filterNovelQuestions(
+          fallbackBatch.questions,
+          fallbackBatch.stimuli,
+          generationContext,
         );
-        const { data: refreshed } = await admin
-          .from('questions')
-          .select('id, module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip')
-          .eq('is_active', true)
-          .eq('module_id', mod.id);
-        candidateRows = (refreshed ?? []) as QuestionRow[];
+        if (filteredFallback.questions.length > 0) {
+          await this.ingestionRepo.importPayload(
+            {
+              moduleSlug: 'razonamiento-cuantitativo',
+              stimuli: filteredFallback.stimuli,
+              questions: filteredFallback.questions,
+            },
+            'parametric',
+            userId,
+          );
+          const { data: refreshed } = await admin
+            .from('questions')
+            .select('id, module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip')
+            .eq('is_active', true)
+            .eq('module_id', mod.id);
+          candidateRows = (refreshed ?? []) as QuestionRow[];
+        }
+      }
+    } else if (autoReplenishEnabled && this.aiGenerator.isConfigured() && needsReplenish) {
+      const preferredSources = this.getPreferredSourcesForModule(mod.slug);
+      const mustAwaitFresh = unseenCount === 0 || candidateRows.length < targetDesiredCount;
+
+      if (mustAwaitFresh) {
+        // Sin preguntas nuevas (o banco incompleto): genera ahora pasando el último intento.
+        const countToRequest = mod.supports_essay ? 1 : Math.min(Math.max(targetDesiredCount - unseenCount, 3), 5);
+        for (const source of preferredSources) {
+          try {
+            const result = await this.ingestionRepo.syncPublicSource(
+              source,
+              mod.slug,
+              countToRequest,
+              userId,
+              generationContext,
+            );
+            if (result.itemsCreated > 0) {
+              const { data: refreshed } = await admin
+                .from('questions')
+                .select('id, module_id, competency_id, stimulus_id, question_type, difficulty, prompt_markdown, general_explanation, study_tip')
+                .eq('is_active', true)
+                .eq('module_id', mod.id);
+              candidateRows = (refreshed ?? []) as QuestionRow[];
+              break;
+            }
+          } catch (err) {
+            this.logger.warn(
+              `Auto-replenish via ${source} failed for ${mod.slug}: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+        }
+      } else {
+        // Banco suficiente: inicia la prueba al instante y nutre el próximo intento en segundo plano.
+        this.scheduleBackgroundReplenish(mod.slug, preferredSources, 1, userId, generationContext);
       }
     }
 
@@ -369,17 +362,7 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
       optionIdsByQ.set(opt.question_id, list);
     }
 
-    const defaultModuleCount =
-      mod.slug === 'lectura-critica'
-        ? Math.max(mod.default_question_count, minBankSize)
-        : mod.slug === 'razonamiento-cuantitativo'
-          ? Math.max(mod.default_question_count, rcMinBankSize)
-          : mod.default_question_count;
-
-    const targetCount = Math.min(
-      requestedCount ?? defaultModuleCount,
-      candidateRows.length,
-    );
+    const targetCount = Math.min(targetDesiredCount, candidateRows.length);
 
     const selected = this.randomizer.selectForAttempt(
       candidateRows.map((q) => ({
@@ -604,6 +587,153 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
       review,
       studentName,
     };
+  }
+
+  /**
+   * Consulta los últimos 10 intentos del usuario en el módulo y extrae las preguntas
+   * y títulos de estímulo del intento MÁS RECIENTE para impedir repeticiones al generar.
+   */
+  private async loadLastAttemptContext(
+    userId: string,
+    moduleId: string,
+  ): Promise<{
+    recentlySeenIds: Set<string>;
+    generationContext: GenerationContext;
+  }> {
+    const admin = this.supabaseService.getAdminClient();
+    const recentAttemptsRes = await admin
+      .from('exam_attempts')
+      .select('id')
+      .eq('user_id', userId)
+      .eq('module_id', moduleId)
+      .order('created_at', { ascending: false })
+      .limit(10);
+
+    const recentlySeenIds = new Set<string>();
+    const recentAttemptIds = ((recentAttemptsRes.data ?? []) as Array<{ id: string }>).map(
+      (a) => a.id,
+    );
+    const generationContext: GenerationContext = {
+      previousPrompts: [],
+      previousStimulusTitles: [],
+    };
+
+    if (recentAttemptIds.length === 0) {
+      return { recentlySeenIds, generationContext };
+    }
+
+    const { data: recentItems } = await admin
+      .from('attempt_items')
+      .select('attempt_id, question_id')
+      .in('attempt_id', recentAttemptIds);
+
+    const lastAttemptId = recentAttemptIds[0]!;
+    const lastAttemptQuestionIds = new Set<string>();
+
+    for (const item of (recentItems ?? []) as Array<{ attempt_id: string; question_id: string }>) {
+      recentlySeenIds.add(item.question_id);
+      if (item.attempt_id === lastAttemptId) {
+        lastAttemptQuestionIds.add(item.question_id);
+      }
+    }
+
+    if (lastAttemptQuestionIds.size > 0) {
+      const { data: lastQuestions } = await admin
+        .from('questions')
+        .select('prompt_markdown, stimulus_id')
+        .in('id', [...lastAttemptQuestionIds]);
+
+      const stimIds = new Set<string>();
+      for (const q of (lastQuestions ?? []) as Array<{
+        prompt_markdown: string;
+        stimulus_id: string | null;
+      }>) {
+        if (q.prompt_markdown) {
+          generationContext.previousPrompts.push(sanitizeDisplayText(q.prompt_markdown));
+        }
+        if (q.stimulus_id) {
+          stimIds.add(q.stimulus_id);
+        }
+      }
+
+      if (stimIds.size > 0) {
+        const { data: lastStimuli } = await admin
+          .from('stimuli')
+          .select('title')
+          .in('id', [...stimIds]);
+        for (const s of (lastStimuli ?? []) as Array<{ title: string }>) {
+          if (s.title) {
+            generationContext.previousStimulusTitles.push(sanitizeDisplayText(s.title));
+          }
+        }
+      }
+    }
+
+    return { recentlySeenIds, generationContext };
+  }
+
+  /** Selecciona las fuentes prioritarias actualizadas según cada uno de los 9 módulos activos. */
+  private getPreferredSourcesForModule(moduleSlug: string): PublicSourceName[] {
+    if (moduleSlug === 'lectura-critica') {
+      const openPair: PublicSourceName[] =
+        Math.random() < 0.5 ? ['openalex', 'gutendex'] : ['gutendex', 'openalex'];
+      return [...openPair, 'ai_expert'];
+    }
+    if (moduleSlug === 'razonamiento-cuantitativo') {
+      const rcSources: PublicSourceName[] = ['openmeteo', 'worldbank', 'datosgov'];
+      return rcSources.sort(() => Math.random() - 0.5);
+    }
+    if (moduleSlug === 'ingles') {
+      return ['ai_expert', 'datamuse'];
+    }
+    if (moduleSlug === 'competencias-ciudadanas' || moduleSlug === 'estudio-proyectual') {
+      return ['ai_expert', 'wikipedia'];
+    }
+    return ['ai_expert'];
+  }
+
+  /**
+   * Lanza la sincronización de fuentes externas en segundo plano (con bloqueo por módulo)
+   * pasando el contexto del último intento para evitar preguntas repetidas.
+   */
+  private scheduleBackgroundReplenish(
+    moduleSlug: string,
+    sources: PublicSourceName[],
+    maxSourcesToSync: number,
+    userId: string,
+    context: GenerationContext,
+  ): void {
+    if (this.replenishInFlight.has(moduleSlug)) {
+      return;
+    }
+
+    this.replenishInFlight.add(moduleSlug);
+    void (async () => {
+      try {
+        let syncedSources = 0;
+        for (const source of sources) {
+          if (syncedSources >= maxSourcesToSync) break;
+          try {
+            const result = await this.ingestionRepo.syncPublicSource(
+              source,
+              moduleSlug,
+              source === 'ai_expert' ? 3 : 1,
+              userId,
+              context,
+            );
+            if (result.itemsCreated > 0) {
+              syncedSources += 1;
+            }
+          } catch (err) {
+            this.logger.warn(
+              `Background auto-replenish via ${source} failed for ${moduleSlug}: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+        }
+      } finally {
+        this.replenishInFlight.delete(moduleSlug);
+      }
+    })();
   }
 
   private async loadOwnedAttempt(

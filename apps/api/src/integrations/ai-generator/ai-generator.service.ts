@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import type {
   AiProviderName,
   AiQuestionGeneratorPort,
+  GeneratedExpertModuleBatch,
   GeneratedQuantitativeBatch,
   GeneratedReadingBatch,
   RawPassageInput,
@@ -12,6 +13,20 @@ import {
   type QuantitativeDatasetInput,
   type VerifiedQuantitativeSeed,
 } from '../quantitative-engine/quantitative-math.engine.js';
+import {
+  getModuleExpertProfile,
+  type ModuleExpertProfile,
+} from './module-expert-profiles.js';
+import {
+  generatedExpertModuleBatchSchema,
+  validateAndMapExpertModuleBatch,
+} from './module-question.schema.js';
+import {
+  buildAvoidHistoryPromptSection,
+  filterNovelQuestions,
+  isLikelySpanishText,
+  type GenerationContext,
+} from './question-similarity.util.js';
 import {
   generatedQuantitativeBatchSchema,
   verifyAndMapQuantitativeBatch,
@@ -40,7 +55,8 @@ interface GroqResponse {
 
 const SYSTEM_PROMPT = [
   'Eres un diseñador experto de ítems de Lectura Crítica para el examen Saber Pro (ICFES Colombia).',
-  'Recibirás un fragmento real de texto y debes redactar preguntas NUEVAS en español de selección múltiple (A, B, C, D) con una ÚNICA respuesta correcta.',
+  'Recibirás un fragmento real de texto y debes redactar preguntas NUEVAS exclusivamente en ESPAÑOL de selección múltiple (A, B, C, D) con una ÚNICA respuesta correcta.',
+  'Usa tono académico actual de universidades, institutos tecnológicos y bootcamps (referencia de los últimos 2 años) y redacta en texto plano SIN asteriscos Markdown (**).',
   'Distribuye las preguntas entre las 3 competencias DCE exactas:',
   '- "Comprensión local" (significado de palabras, expresiones o conectores en contexto)',
   '- "Articulación global" (tesis central, estructura, relación entre párrafos)',
@@ -114,30 +130,41 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
   async generateCriticalReadingQuestions(
     passage: RawPassageInput,
     questionCount = 3,
+    context?: GenerationContext,
   ): Promise<GeneratedReadingBatch> {
     const count = Math.min(Math.max(Math.round(questionCount), 1), 5);
-    const userPrompt = this.buildUserPrompt(passage, count);
+    const userPrompt = this.buildUserPrompt(passage, count, context);
 
     return this.executeWithProviderFallback(SYSTEM_PROMPT, userPrompt, (rawJson, provider) => {
       const batch = this.parseAndValidate(rawJson);
+      const mapped = mapToImportPayload(passage, batch);
+      // Asegura español en Lectura Crítica y descarta ítems repetidos respecto al último intento.
+      const spanishQuestions = mapped.questions.filter((q) => isLikelySpanishText(q.promptMarkdown));
+      const filtered = filterNovelQuestions(
+        spanishQuestions.length > 0 ? spanishQuestions : mapped.questions,
+        [mapped.stimulus],
+        context,
+      );
       return {
         provider,
-        ...mapToImportPayload(passage, batch),
+        stimulus: filtered.stimuli[0] ?? mapped.stimulus,
+        questions: filtered.questions,
       };
     });
   }
 
   /**
-   * Enriquece la redacción de preguntas de Razonamiento Cuantitativo usando Gemini/Groq
+   * Enriquece la redacción de preguntas de Razonamiento Cuantitativo usando IA
    * y valida estrictamente cada respuesta numérica contra los cálculos de TypeScript.
    */
   async generateQuantitativeQuestions(
     dataset: QuantitativeDatasetInput,
     verifiedSeeds: VerifiedQuantitativeSeed[],
     questionCount = 3,
+    context?: GenerationContext,
   ): Promise<GeneratedQuantitativeBatch> {
     const targetSeeds = verifiedSeeds.slice(0, Math.min(Math.max(Math.round(questionCount), 1), 5));
-    const userPrompt = this.buildQuantitativePrompt(dataset, targetSeeds);
+    const userPrompt = this.buildQuantitativePrompt(dataset, targetSeeds, context);
 
     return this.executeWithProviderFallback(
       QUANTITATIVE_SYSTEM_PROMPT,
@@ -153,6 +180,39 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
         };
       },
     );
+  }
+
+  /**
+   * Generador experto parametrizado para los 9 módulos activos de Saber Pro.
+   * Exige idioma español por defecto (excepto Inglés), vigencia <= 2 años,
+   * contextos de universidades/tecnológicos/bootcamps y exclusión del último intento.
+   */
+  async generateExpertModuleQuestions(
+    moduleSlug: string,
+    questionCount = 3,
+    context?: GenerationContext,
+  ): Promise<GeneratedExpertModuleBatch> {
+    const profile = getModuleExpertProfile(moduleSlug);
+    if (!profile) {
+      throw new Error(`No expert profile configured for module "${moduleSlug}".`);
+    }
+
+    const safeCount =
+      profile.questionType === 'essay' ? 1 : Math.min(Math.max(Math.round(questionCount), 1), 5);
+    const systemPrompt = this.buildExpertSystemPrompt(profile);
+    const userPrompt = this.buildExpertUserPrompt(profile, safeCount, context);
+
+    return this.executeWithProviderFallback(systemPrompt, userPrompt, (rawJson, provider) => {
+      const jsonText = extractJsonObject(rawJson);
+      const parsed: unknown = JSON.parse(jsonText);
+      const validated = generatedExpertModuleBatchSchema.parse(parsed);
+      const mapped = validateAndMapExpertModuleBatch(profile, validated, context);
+      return {
+        provider,
+        stimuli: mapped.stimuli,
+        questions: mapped.questions,
+      };
+    });
   }
 
   /**
@@ -237,9 +297,79 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
     );
   }
 
+  private buildExpertSystemPrompt(profile: ModuleExpertProfile): string {
+    const langRule =
+      profile.language === 'en'
+        ? 'Write the stimulus, questions, options, and explanations entirely in clear, natural English (CEFR A1–B2).'
+        : 'Redacta TODO (título, estímulo, enunciados, opciones y explicaciones) estrictamente en ESPAÑOL.';
+
+    const itemSchema =
+      profile.questionType === 'essay'
+        ? [
+            '      "competencyName": "' + profile.competencies[0] + '",',
+            '      "difficulty": "medium",',
+            '      "promptMarkdown": "Pregunta detonante abierta para ensayo argumentativo...",',
+            '      "options": [],',
+            '      "generalExplanation": "Criterios clave que debe cubrir una postura bien argumentada.",',
+            '      "studyTip": "Consejo breve para estructurar introducción, desarrollo y conclusión."',
+          ]
+        : [
+            `      "competencyName": "${profile.competencies.join('" | "')}",`,
+            '      "difficulty": "low" | "medium" | "high",',
+            '      "promptMarkdown": "Enunciado claro en texto plano...",',
+            '      "options": [',
+            '        { "label": "A", "contentMarkdown": "...", "isCorrect": true, "explanation": "..." },',
+            '        { "label": "B", "contentMarkdown": "...", "isCorrect": false, "explanation": "..." },',
+            '        { "label": "C", "contentMarkdown": "...", "isCorrect": false, "explanation": "..." },',
+            '        { "label": "D", "contentMarkdown": "...", "isCorrect": false, "explanation": "..." }',
+            '      ],',
+            '      "generalExplanation": "Justificación pedagógica completa.",',
+            '      "studyTip": "Consejo práctico breve."',
+          ];
+
+    return [
+      profile.expertRole,
+      `Módulo objetivo: ${profile.name}.`,
+      langRule,
+      `Vigencia obligatoria: utiliza escenarios, tendencias y referencias actuales del periodo ${profile.recentYearRange} (máximo 2 años de antigüedad).`,
+      `Contextos prioritarios: ${profile.academicContexts}`,
+      'Escribe en texto plano SIN asteriscos Markdown (**) ni etiquetas internas como (Serie #...).',
+      `Usa EXACTAMENTE estos nombres de competencia: ${profile.competencies.map((c) => `"${c}"`).join(', ')}.`,
+      'Responde ÚNICAMENTE con un objeto JSON válido con esta estructura exacta:',
+      '{',
+      '  "stimulus": {',
+      '    "title": "Título conciso y original",',
+      `    "contentType": "${profile.questionType === 'essay' ? 'prompt' : 'text'}",`,
+      `    "bodyMarkdown": "${profile.stimulusHint}",`,
+      `    "sourceCitation": "Contexto académico/profesional original (${profile.recentYearRange})."`,
+      '  },',
+      '  "questions": [',
+      '    {',
+      ...itemSchema,
+      '    }',
+      '  ]',
+      '}',
+    ].join('\n');
+  }
+
+  private buildExpertUserPrompt(
+    profile: ModuleExpertProfile,
+    count: number,
+    context?: GenerationContext,
+  ): string {
+    const avoidSection = buildAvoidHistoryPromptSection(context, profile.language);
+    const base =
+      profile.language === 'en'
+        ? `Generate exactly ${count} brand-new Saber Pro English question(s) set in modern university, technological institute, or bootcamp contexts (${profile.recentYearRange}).`
+        : `Genera exactamente ${count} pregunta(s) completamente NUEVA(S) para el módulo "${profile.name}" con ejemplos y casos propios de universidades, institutos tecnológicos o bootcamps (${profile.recentYearRange}).`;
+
+    return avoidSection ? `${base}\n\n${avoidSection}` : base;
+  }
+
   private buildQuantitativePrompt(
     dataset: QuantitativeDatasetInput,
     seeds: VerifiedQuantitativeSeed[],
+    context?: GenerationContext,
   ): string {
     const tableMarkdown = buildMarkdownTable(dataset);
     const seedSpecs = seeds.map((s) => ({
@@ -257,7 +387,8 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
       })),
     }));
 
-    return [
+    const avoidSection = buildAvoidHistoryPromptSection(context, 'es');
+    const lines = [
       `Genera exactamente ${seeds.length} preguntas de Razonamiento Cuantitativo en español basadas EXCLUSIVAMENTE en la siguiente tabla.`,
       `Título: ${dataset.title}`,
       `Fuente: ${dataset.sourceCitation}`,
@@ -266,20 +397,36 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
       '',
       'Semillas matemáticas YA VERIFICADAS en TypeScript (respeta sus respuestas exactas y seedId):',
       JSON.stringify(seedSpecs, null, 2),
-    ].join('\n');
+    ];
+
+    if (avoidSection) {
+      lines.push('', avoidSection);
+    }
+
+    return lines.join('\n');
   }
 
-  private buildUserPrompt(passage: RawPassageInput, count: number): string {
-    return [
-      `Genera exactamente ${count} preguntas de Lectura Crítica en español basadas EXCLUSIVAMENTE en el siguiente fragmento.`,
-      `Si el fragmento está en inglés u otro idioma, mantén las preguntas y explicaciones en español.`,
+  private buildUserPrompt(
+    passage: RawPassageInput,
+    count: number,
+    context?: GenerationContext,
+  ): string {
+    const avoidSection = buildAvoidHistoryPromptSection(context, 'es');
+    const lines = [
+      `Genera exactamente ${count} preguntas de Lectura Crítica estrictamente en ESPAÑOL basadas EXCLUSIVAMENTE en el siguiente fragmento.`,
       `Título: ${passage.title}`,
       `Fuente: ${passage.sourceCitation}`,
       'Fragmento:',
       '"""',
       passage.bodyText,
       '"""',
-    ].join('\n');
+    ];
+
+    if (avoidSection) {
+      lines.push('', avoidSection);
+    }
+
+    return lines.join('\n');
   }
 
   private parseAndValidate(rawText: string) {

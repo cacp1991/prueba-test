@@ -30,6 +30,7 @@ describe('DatosGovSourceAdapter', () => {
       isConfigured: () => false,
       generateCriticalReadingQuestions: vi.fn(),
       generateQuantitativeQuestions,
+      generateExpertModuleQuestions: vi.fn(),
     };
 
     const adapter = new DatosGovSourceAdapter(
@@ -59,6 +60,7 @@ describe('DatosGovSourceAdapter', () => {
       isConfigured: () => false,
       generateCriticalReadingQuestions: vi.fn(),
       generateQuantitativeQuestions: vi.fn(),
+      generateExpertModuleQuestions: vi.fn(),
     };
 
     const adapter = new DatosGovSourceAdapter(createConfig(), aiMock);
@@ -81,6 +83,7 @@ describe('DatosGovSourceAdapter', () => {
       isConfigured: () => true,
       generateCriticalReadingQuestions: vi.fn(),
       generateQuantitativeQuestions,
+      generateExpertModuleQuestions: vi.fn(),
     };
 
     const adapter = new DatosGovSourceAdapter(createConfig(), aiMock);
@@ -98,6 +101,7 @@ describe('DatosGovSourceAdapter', () => {
       isConfigured: () => false,
       generateCriticalReadingQuestions: vi.fn(),
       generateQuantitativeQuestions: vi.fn(),
+      generateExpertModuleQuestions: vi.fn(),
     };
 
     const adapter = new DatosGovSourceAdapter(createConfig(), aiMock);

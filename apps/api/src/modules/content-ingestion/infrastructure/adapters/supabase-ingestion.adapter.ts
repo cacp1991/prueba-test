@@ -4,6 +4,10 @@ import type {
   IngestionResultDto,
   PublicSourceName,
 } from '@app/shared';
+import {
+  filterNovelQuestions,
+  type GenerationContext,
+} from '../../../../integrations/ai-generator/question-similarity.util.js';
 import { PublicSourcesRegistry } from '../../../../integrations/public-sources/public-sources.registry.js';
 import { NotFoundDomainError } from '../../../../shared/domain/errors/domain.error.js';
 import { SupabaseService } from '../../../../shared/infrastructure/supabase/supabase.service.js';
@@ -183,13 +187,15 @@ export class SupabaseIngestionAdapter implements ContentIngestionRepository {
     moduleSlug: string,
     count: number,
     triggeredBy: string | null,
+    context?: GenerationContext,
   ): Promise<IngestionResultDto> {
-    const batch = await this.publicSourcesRegistry.fetch(source, moduleSlug, count);
+    const batch = await this.publicSourcesRegistry.fetch(source, moduleSlug, count, context);
+    const filtered = filterNovelQuestions(batch.questions, batch.stimuli, context);
     return this.importPayload(
       {
         moduleSlug,
-        stimuli: batch.stimuli,
-        questions: batch.questions,
+        stimuli: filtered.stimuli,
+        questions: filtered.questions,
         resources: batch.resources,
       },
       source,

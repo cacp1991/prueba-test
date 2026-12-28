@@ -50,6 +50,7 @@ describe('WorldBankSourceAdapter', () => {
       isConfigured: () => false,
       generateCriticalReadingQuestions: vi.fn(),
       generateQuantitativeQuestions,
+      generateExpertModuleQuestions: vi.fn(),
     };
 
     const adapter = new WorldBankSourceAdapter(createConfig(), aiMock);
@@ -79,6 +80,7 @@ describe('WorldBankSourceAdapter', () => {
       isConfigured: () => true,
       generateCriticalReadingQuestions: vi.fn(),
       generateQuantitativeQuestions,
+      generateExpertModuleQuestions: vi.fn(),
     };
 
     const adapter = new WorldBankSourceAdapter(createConfig(), aiMock);
@@ -101,6 +103,7 @@ describe('WorldBankSourceAdapter', () => {
       isConfigured: () => false,
       generateCriticalReadingQuestions: vi.fn(),
       generateQuantitativeQuestions: vi.fn(),
+      generateExpertModuleQuestions: vi.fn(),
     };
 
     const adapter = new WorldBankSourceAdapter(createConfig(), aiMock);

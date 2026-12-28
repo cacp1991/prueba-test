@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { isTitleRepeated, type GenerationContext } from '../ai-generator/question-similarity.util.js';
 import type { ContentSourcePort, GeneratedContentBatch } from './public-source.port.js';
 
 interface WikipediaSummaryResponse {
@@ -15,7 +16,11 @@ interface WikipediaSummaryResponse {
 export class WikipediaEsSourceAdapter implements ContentSourcePort {
   readonly sourceName = 'wikipedia' as const;
 
-  async fetchBatch(moduleSlug: string, count: number): Promise<GeneratedContentBatch> {
+  async fetchBatch(
+    moduleSlug: string,
+    count: number,
+    context?: GenerationContext,
+  ): Promise<GeneratedContentBatch> {
     const safeCount = Math.min(Math.max(count, 1), 3);
     const stimuli: GeneratedContentBatch['stimuli'] = [];
     const resources: GeneratedContentBatch['resources'] = [];
@@ -33,6 +38,9 @@ export class WikipediaEsSourceAdapter implements ContentSourcePort {
 
       const data = (await response.json()) as WikipediaSummaryResponse;
       if (!data.title || !data.extract || data.extract.length < 120) {
+        continue;
+      }
+      if (isTitleRepeated(data.title, context?.previousStimulusTitles ?? [])) {
         continue;
       }
 
@@ -69,7 +77,7 @@ export class WikipediaEsSourceAdapter implements ContentSourcePort {
         difficulty: 'medium',
         origin: 'public_api',
         fingerprint: `wiki-${pageUrl.toLowerCase()}`,
-        promptMarkdown: `Según el fragmento informativo titulado **"${data.title}"**, ¿cuál es el propósito comunicativo principal del texto?`,
+        promptMarkdown: `Según el fragmento informativo titulado "${data.title}", ¿cuál es el propósito comunicativo principal del texto?`,
         generalExplanation:
           'Los resúmenes enciclopédicos buscan exponer de manera objetiva y sintética las características principales de un concepto, hecho o figura.',
         studyTip: 'Distingue entre textos expositivos/informativos, narrativos y argumentativos.',

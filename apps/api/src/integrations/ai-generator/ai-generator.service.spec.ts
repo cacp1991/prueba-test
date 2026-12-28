@@ -238,4 +238,58 @@ describe('AiGeneratorService', () => {
     expect(secondUrl).toContain('openrouter.ai');
     expect(result.provider).toBe('openrouter');
   });
+
+  it('generates expert Spanish questions for diseno-de-software including previous-attempt exclusions in prompt', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  stimulus: {
+                    title: 'Arquitectura de eventos en un bootcamp de software',
+                    contentType: 'text',
+                    bodyMarkdown:
+                      'Un equipo de estudiantes de un bootcamp de ingeniería construye una plataforma de inscripciones y necesita desacoplar el envío de correos de la confirmación de pago.',
+                  },
+                  questions: [
+                    {
+                      competencyName: 'Modelado y arquitectura',
+                      difficulty: 'medium',
+                      promptMarkdown:
+                        'Según el caso del bootcamp, ¿qué mecanismo evita que un fallo temporal en el servicio de correo bloquee la confirmación de pago?',
+                      options: [
+                        { label: 'A', contentMarkdown: 'Publicar un evento asíncrono en una cola de mensajes.', isCorrect: true, explanation: 'Correcta: desacopla los dos procesos.' },
+                        { label: 'B', contentMarkdown: 'Ejecutar el envío dentro de la misma transacción bloqueante.', isCorrect: false, explanation: 'Acopla ambos servicios y eleva fallos.' },
+                        { label: 'C', contentMarkdown: 'Eliminar la confirmación de pago en la base de datos.', isCorrect: false, explanation: 'Provoca pérdida de datos críticos.' },
+                        { label: 'D', contentMarkdown: 'Reintentar indefinidamente en el hilo del navegador.', isCorrect: false, explanation: 'No garantiza consistencia en el servidor.' },
+                      ],
+                      generalExplanation: 'Una cola de mensajes desacopla la disponibilidad del correo respecto al pago.',
+                    },
+                  ],
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const service = new AiGeneratorService(
+      createConfig({ AI_PROVIDER_ORDER: 'groq', GROQ_API_KEY: 'groq-key' }),
+    );
+    const result = await service.generateExpertModuleQuestions('diseno-de-software', 1, {
+      previousPrompts: ['Pregunta previa sobre normalización de tablas SQL'],
+      previousStimulusTitles: ['Modelo relacional antiguo'],
+    });
+
+    const rawBody = fetchMock.mock.calls[0]?.[1]?.body;
+    const requestBody = typeof rawBody === 'string' ? rawBody : '';
+    expect(requestBody).toContain('Modelo relacional antiguo');
+    expect(requestBody).toContain('Pregunta previa sobre normalización de tablas SQL');
+    expect(result.questions).toHaveLength(1);
+    expect(result.provider).toBe('groq');
+  });
 });

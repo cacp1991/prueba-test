@@ -3,7 +3,14 @@ import { ConfigService } from '@nestjs/config';
 import {
   AI_QUESTION_GENERATOR_PORT,
   type AiQuestionGeneratorPort,
+  type GenerationContext,
 } from '../ai-generator/ai-generator.port.js';
+import {
+  filterNovelQuestions,
+  isLikelySpanishText,
+  isTitleRepeated,
+} from '../ai-generator/question-similarity.util.js';
+import { TtlResponseCache } from './http-cache-retry.util.js';
 import type { ContentSourcePort, GeneratedContentBatch } from './public-source.port.js';
 import {
   countWords,
@@ -28,29 +35,32 @@ interface OpenAlexResponse {
 }
 
 const MODULE_QUERIES: Record<string, string> = {
-  'lectura-critica': 'critical reading argumentation philosophy education',
-  'razonamiento-cuantitativo': 'quantitative reasoning statistics education',
-  'competencias-ciudadanas': 'civic education democracy colombia',
-  ingles: 'english language learning CEFR reading',
-  'comunicacion-escrita': 'academic writing argumentation higher education',
-  'diseno-de-software': 'clean architecture software design UML',
-  'estudio-proyectual': 'bioclimatic architecture urban planning design',
-  'formulacion-proyectos-ingenieria': 'engineering project management critical path sustainability',
-  'formulacion-proyectos': 'project management earned value feasibility study',
+  'lectura-critica': 'lectura critica argumentacion educacion superior',
+  'razonamiento-cuantitativo': 'razonamiento cuantitativo estadistica ingenieria',
+  'competencias-ciudadanas': 'educacion ciudadana democracia colombia',
+  ingles: 'english language learning CEFR university bootcamp',
+  'comunicacion-escrita': 'escritura academica argumentacion universidad',
+  'diseno-de-software': 'arquitectura de software diseno sistemas',
+  'estudio-proyectual': 'arquitectura bioclimatica urbanismo sostenible',
+  'formulacion-proyectos-ingenieria': 'gestion proyectos ingenieria sostenibilidad',
+  'formulacion-proyectos': 'evaluacion proyectos innovacion tecnologica',
 };
 
 const CRITICAL_READING_QUERIES = [
-  'reading comprehension argumentation higher education',
-  'ethics technology society critical analysis',
-  'public health communication misinformation',
-  'urban sustainability social equity essay',
-  'cognitive bias decision making science',
+  'inteligencia artificial educacion superior etica',
+  'lectura critica comprension universitaria',
+  'sostenibilidad urbana tecnologia sociedad',
+  'alfabetizacion digital desinformacion ciencia',
+  'formacion tecnologica bootcamp empleo',
 ];
+
+const OPENALEX_CACHE_TTL_MS = 2 * 60 * 60 * 1000; // 2 horas
 
 @Injectable()
 export class OpenAlexSourceAdapter implements ContentSourcePort {
   readonly sourceName = 'openalex' as const;
   private readonly logger = new Logger(OpenAlexSourceAdapter.name);
+  private readonly queryCache = new TtlResponseCache<OpenAlexResponse>(OPENALEX_CACHE_TTL_MS, 30);
 
   constructor(
     private readonly configService: ConfigService,
@@ -58,44 +68,74 @@ export class OpenAlexSourceAdapter implements ContentSourcePort {
     private readonly aiGenerator: AiQuestionGeneratorPort,
   ) {}
 
-  async fetchBatch(moduleSlug: string, count: number): Promise<GeneratedContentBatch> {
+  async fetchBatch(
+    moduleSlug: string,
+    count: number,
+    context?: GenerationContext,
+  ): Promise<GeneratedContentBatch> {
+    const isEnglish = moduleSlug === 'ingles';
+    const lang = isEnglish ? 'en' : 'es';
+    const fromYear = new Date().getFullYear() - 2;
     const query =
       moduleSlug === 'lectura-critica'
         ? (CRITICAL_READING_QUERIES[Math.floor(Math.random() * CRITICAL_READING_QUERIES.length)] ??
           MODULE_QUERIES[moduleSlug]!)
-        : (MODULE_QUERIES[moduleSlug] ?? 'higher education assessment');
+        : (MODULE_QUERIES[moduleSlug] ?? 'educacion superior tecnologia');
 
     const perPage = Math.min(Math.max(count * 3, 5), 15);
-    const params = new URLSearchParams({
-      search: query,
-      filter: 'is_oa:true,has_abstract:true',
-      'per-page': String(perPage),
-    });
-
+    const cacheKey = `${lang}:${fromYear}:${query}`;
     const apiKey = this.configService.get<string>('OPENALEX_API_KEY');
-    if (apiKey) {
-      params.set('api_key', apiKey);
-    }
-
     const email = this.configService.get<string>('OPENALEX_EMAIL') ?? 'admin@example.com';
-    const url = `https://api.openalex.org/works?${params.toString()}`;
 
-    let data: OpenAlexResponse;
-    try {
-      const response = await fetch(url, {
-        headers: { 'User-Agent': `SaberProSimulator/1.0 (mailto:${email})` },
-        signal: AbortSignal.timeout(10_000),
-      });
+    let data: OpenAlexResponse | undefined = this.queryCache.getFresh(cacheKey);
+    if (!data) {
+      // Prioriza publicaciones de los últimos 2 años en el idioma del módulo.
+      const filters = [
+        `is_oa:true,has_abstract:true,language:${lang},from_publication_date:${fromYear}-01-01`,
+        `is_oa:true,has_abstract:true,language:${lang}`,
+      ];
 
-      if (!response.ok) {
-        return { source: this.sourceName, stimuli: [], questions: [], resources: [] };
+      for (const filter of filters) {
+        const params = new URLSearchParams({
+          search: query,
+          filter,
+          'per-page': String(perPage),
+        });
+        if (apiKey) {
+          params.set('api_key', apiKey);
+        }
+        const url = `https://api.openalex.org/works?${params.toString()}`;
+
+        try {
+          const response = await fetch(url, {
+            headers: { 'User-Agent': `SaberProSimulator/1.0 (mailto:${email})` },
+            signal: AbortSignal.timeout(10_000),
+          });
+
+          if (!response.ok) {
+            continue;
+          }
+
+          const candidate = (await response.json()) as OpenAlexResponse;
+          if ((candidate.results?.length ?? 0) > 0) {
+            data = candidate;
+            this.queryCache.set(cacheKey, data);
+            break;
+          }
+        } catch (err) {
+          this.logger.warn(
+            `OpenAlex request failed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+          break;
+        }
       }
 
-      data = (await response.json()) as OpenAlexResponse;
-    } catch (err) {
-      this.logger.warn(
-        `OpenAlex request failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      if (!data) {
+        data = this.queryCache.getStale(cacheKey);
+      }
+    }
+
+    if (!data) {
       return { source: this.sourceName, stimuli: [], questions: [], resources: [] };
     }
 
@@ -144,6 +184,14 @@ export class OpenAlexSourceAdapter implements ContentSourcePort {
         continue;
       }
 
+      // Evita repetir obras del último intento y garantiza español en Lectura Crítica.
+      if (isTitleRepeated(work.title, context?.previousStimulusTitles ?? [])) {
+        continue;
+      }
+      if (!isEnglish && !isLikelySpanishText(excerpt)) {
+        continue;
+      }
+
       if (this.aiGenerator.isConfigured()) {
         try {
           const generated = await this.aiGenerator.generateCriticalReadingQuestions(
@@ -156,9 +204,11 @@ export class OpenAlexSourceAdapter implements ContentSourcePort {
               sourceTag: 'openalex',
             },
             3,
+            context,
           );
-          stimuli.push(generated.stimulus);
-          questions.push(...generated.questions);
+          const filtered = filterNovelQuestions(generated.questions, [generated.stimulus], context);
+          stimuli.push(...filtered.stimuli);
+          questions.push(...filtered.questions);
         } catch (err) {
           this.logger.warn(
             `AI generation failed for OpenAlex work "${work.title}": ${err instanceof Error ? err.message : String(err)}`,

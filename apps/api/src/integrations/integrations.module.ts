@@ -6,6 +6,7 @@ import { HeuristicEssayEvaluator } from './essay-evaluator/heuristic-essay.evalu
 import { ParametricQuestionGenerator } from './parametric-generator/parametric-question.generator.js';
 import { PDF_REPORT_GENERATOR_PORT } from './pdf-report/pdf-report.port.js';
 import { PdfKitReportGenerator } from './pdf-report/pdfkit-report.generator.js';
+import { AiExpertSourceAdapter } from './public-sources/ai-expert.adapter.js';
 import { DatamuseEnglishSourceAdapter } from './public-sources/datamuse-english.adapter.js';
 import { DatosGovSourceAdapter } from './public-sources/datos-gov.adapter.js';
 import { GutendexSourceAdapter } from './public-sources/gutendex.adapter.js';
@@ -38,6 +39,7 @@ import { WorldBankSourceAdapter } from './public-sources/world-bank.adapter.js';
     WorldBankSourceAdapter,
     DatosGovSourceAdapter,
     OpenMeteoSourceAdapter,
+    AiExpertSourceAdapter,
     PublicSourcesRegistry,
   ],
   exports: [
