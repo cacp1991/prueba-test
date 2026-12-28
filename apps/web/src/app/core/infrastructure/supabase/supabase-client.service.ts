@@ -10,7 +10,14 @@ export class SupabaseClientService {
   constructor() {
     this.client =
       this.config.supabaseUrl && this.config.supabaseAnonKey
-        ? createClient(this.config.supabaseUrl, this.config.supabaseAnonKey)
+        ? createClient(this.config.supabaseUrl, this.config.supabaseAnonKey, {
+            auth: {
+              flowType: 'pkce',
+              detectSessionInUrl: true,
+              persistSession: true,
+              autoRefreshToken: true,
+            },
+          })
         : null;
   }
 

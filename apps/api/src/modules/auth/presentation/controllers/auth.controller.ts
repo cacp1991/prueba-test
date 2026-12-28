@@ -26,7 +26,7 @@ export class AuthController {
       id: user.id,
       email: user.email ?? '',
       fullName: metadata?.['full_name'] ?? metadata?.['name'],
-      avatarUrl: metadata?.['avatar_url'] ?? null,
+      avatarUrl: metadata?.['avatar_url'] ?? metadata?.['picture'] ?? null,
     });
   }
 
