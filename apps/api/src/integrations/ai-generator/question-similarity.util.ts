@@ -45,6 +45,21 @@ const ENGLISH_FUNCTION_WORDS = new Set([
   'then', 'because', 'while', 'been', 'will', 'can', 'does', 'did', 'its', 'our',
 ]);
 
+const GEO_VARIANT_TOKENS = new Set([
+  'colombia', 'colombiana', 'colombiano',
+  'mexico', 'mexicana', 'mexicano',
+  'chile', 'chilena', 'chileno',
+  'peru', 'peruana', 'peruano',
+  'brasil', 'brasilena', 'brasileno',
+  'argentina', 'argentino',
+  'ecuador', 'ecuatoriana', 'ecuatoriano',
+  'latinoamerica', 'latinoamericana', 'latinoamericano',
+  'bogota', 'medellin', 'cali', 'barranquilla', 'bucaramanga', 'cartagena',
+  'norte', 'sur', 'oriente', 'occidente',
+  'alfa', 'beta', 'gamma',
+  'trimestral', 'mensual', 'anual', 'diaria', 'diario', 'semanal',
+]);
+
 function normalizeRawText(text: string): string {
   return text
     .normalize('NFD')
@@ -53,6 +68,33 @@ function normalizeRawText(text: string): string {
     .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/**
+ * Construye una firma estructural independiente de ciudad, país, región, moneda/periodo
+ * y rangos de fechas o cifras, para detectar plantillas clonadas con distinto contexto.
+ */
+export function normalizeStructuralSignature(text: string): string {
+  const withoutDatesAndRanges = text
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+    // Elimina rangos entre paréntesis como (12-23 a 12-27), (2021–2025) o (2024-2026)
+    .replace(/\(\s*\d{1,4}\s*[-–/]\s*\d{1,4}(?:\s+a\s+\d{1,4}\s*[-–/]\s*\d{1,4})?\s*\)/g, ' ')
+    // Elimina rangos de años o fechas sueltas
+    .replace(/\b\d{1,4}\s*[-–/]\s*\d{1,4}\b/g, ' ')
+    // Elimina códigos de trimestre/periodo (T1..T4)
+    .replace(/\bt[1-4]\b/g, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ');
+
+  const kept: string[] = [];
+  for (const part of withoutDatesAndRanges.split(/\s+/)) {
+    if (!part) continue;
+    if (/^\d+$/.test(part)) continue;
+    if (GEO_VARIANT_TOKENS.has(part)) continue;
+    kept.push(part);
+  }
+  return kept.join(' ').trim();
 }
 
 /** Extrae tokens temáticos significativos (longitud >= 4, sin acentos ni palabras vacías). */
@@ -90,23 +132,54 @@ export function computeTokenOverlap(a: string, b: string): number {
   return Math.max(jaccard, containment);
 }
 
-/** Verifica si un título de lectura/tabla/caso repite alguno del último intento. */
+/** Verifica si un título de lectura/tabla/caso repite alguno previo (incluyendo cambios de ciudad/país/fecha). */
 export function isTitleRepeated(title: string, previousTitles: readonly string[]): boolean {
   const normalizedTitle = normalizeRawText(title);
   if (!normalizedTitle || previousTitles.length === 0) return false;
+  const sigTitle = normalizeStructuralSignature(title);
 
   for (const prev of previousTitles) {
     const normalizedPrev = normalizeRawText(prev);
     if (!normalizedPrev) continue;
     if (normalizedTitle === normalizedPrev) return true;
     if (computeTokenOverlap(title, prev) >= 0.65) return true;
+
+    const sigPrev = normalizeStructuralSignature(prev);
+    if (sigTitle.length >= 10 && sigPrev.length >= 10) {
+      if (sigTitle === sigPrev) return true;
+      if (computeTokenOverlap(sigTitle, sigPrev) >= 0.6) return true;
+    }
   }
   return false;
 }
 
+/** Verifica si un enunciado repite una plantilla previa (aunque cambien cifras, ciudades, moneda o dado/moneda). */
+export function isPromptTemplateRepeated(
+  promptMarkdown: string,
+  previousPrompts: readonly string[],
+): boolean {
+  const normalizedPrompt = normalizeRawText(promptMarkdown);
+  if (!normalizedPrompt || previousPrompts.length === 0) return false;
+  const sigPrompt = normalizeStructuralSignature(promptMarkdown);
+
+  for (const prevPrompt of previousPrompts) {
+    if (!prevPrompt.trim()) continue;
+    if (normalizedPrompt === normalizeRawText(prevPrompt)) return true;
+    if (computeTokenOverlap(promptMarkdown, prevPrompt) >= 0.45) return true;
+
+    const sigPrev = normalizeStructuralSignature(prevPrompt);
+    if (sigPrompt.length >= 20 && sigPrev.length >= 20) {
+      if (sigPrompt === sigPrev) return true;
+      if (computeTokenOverlap(sigPrompt, sigPrev) >= 0.5) return true;
+    }
+  }
+
+  return false;
+}
+
 /**
- * Determina si una pregunta recién generada es demasiado similar a las del último intento
- * (por coincidencia de título de estímulo o solapamiento temático >= 0.45 en el enunciado).
+ * Determina si una pregunta recién generada o candidata repite el historial
+ * (por coincidencia de familia de título de estímulo o plantilla estructural del enunciado).
  */
 export function isTooSimilarToHistory(
   promptMarkdown: string,
@@ -119,17 +192,39 @@ export function isTooSimilarToHistory(
     return true;
   }
 
-  for (const prevPrompt of context.previousPrompts) {
-    if (!prevPrompt.trim()) continue;
-    if (normalizeRawText(promptMarkdown) === normalizeRawText(prevPrompt)) {
-      return true;
-    }
-    if (computeTokenOverlap(promptMarkdown, prevPrompt) >= 0.45) {
-      return true;
+  return isPromptTemplateRepeated(promptMarkdown, context.previousPrompts);
+}
+
+/**
+ * Compacta el historial conservando los títulos y enunciados únicos más recientes
+ * según su firma estructural para no saturar prompts ni verificaciones.
+ */
+export function deduplicateHistoryContext(
+  prompts: readonly string[],
+  stimulusTitles: readonly string[],
+): GenerationContext {
+  const uniqueTitles: string[] = [];
+  for (const raw of stimulusTitles) {
+    const clean = raw.trim();
+    if (!clean) continue;
+    if (!isTitleRepeated(clean, uniqueTitles)) {
+      uniqueTitles.push(clean);
     }
   }
 
-  return false;
+  const uniquePrompts: string[] = [];
+  for (const raw of prompts) {
+    const clean = raw.replace(/\s+/g, ' ').trim();
+    if (!clean) continue;
+    if (!isPromptTemplateRepeated(clean, uniquePrompts)) {
+      uniquePrompts.push(clean);
+    }
+  }
+
+  return {
+    previousPrompts: uniquePrompts,
+    previousStimulusTitles: uniqueTitles,
+  };
 }
 
 /**
@@ -206,14 +301,12 @@ export function buildAvoidHistoryPromptSection(
 ): string {
   if (!context) return '';
 
-  const titles = context.previousStimulusTitles
-    .map((t) => t.trim())
-    .filter(Boolean)
-    .slice(0, 6);
-  const prompts = context.previousPrompts
-    .map((p) => p.replace(/\s+/g, ' ').trim().slice(0, 180))
-    .filter(Boolean)
-    .slice(0, 12);
+  const deduped = deduplicateHistoryContext(
+    context.previousPrompts,
+    context.previousStimulusTitles,
+  );
+  const titles = deduped.previousStimulusTitles.slice(0, 16);
+  const prompts = deduped.previousPrompts.map((p) => p.slice(0, 180)).slice(0, 20);
 
   if (titles.length === 0 && prompts.length === 0) {
     return '';
@@ -222,7 +315,7 @@ export function buildAvoidHistoryPromptSection(
   const lines: string[] = [];
   if (language === 'en') {
     lines.push(
-      'STRICT ANTI-REPETITION RULE: The student just answered the following items in their previous attempt. Do NOT repeat, paraphrase, or reuse any of these topics, readings, titles, or questions:',
+      'STRICT ANTI-REPETITION RULE: The student already answered the following topics and templates across previous attempts. Do NOT repeat, paraphrase, or reuse any of these topics, readings, titles, or questions — and do NOT recycle the same template by merely swapping city, region, country, currency, numbers, or coin/dice:',
     );
     if (titles.length > 0) {
       lines.push('Previous titles/topics to avoid:');
@@ -234,7 +327,7 @@ export function buildAvoidHistoryPromptSection(
     }
   } else {
     lines.push(
-      'REGLA ESTRICTA DE NO REPETICIÓN: El estudiante acaba de responder los siguientes ítems en su último intento. NO repitas, NO parafrasees y NO reutilices ninguno de estos temas, lecturas, casos, tablas ni preguntas:',
+      'REGLA ESTRICTA DE NO REPETICIÓN: El estudiante ya respondió los siguientes temas y plantillas en su historial de pruebas. NO repitas, NO parafrasees y NO reutilices ninguno de estos temas, lecturas, casos, tablas ni preguntas — y NO recicles la misma plantilla cambiando solo la ciudad, región, país, moneda, fechas, cifras o dado/moneda:',
     );
     if (titles.length > 0) {
       lines.push('Títulos o temas previos prohibidos:');

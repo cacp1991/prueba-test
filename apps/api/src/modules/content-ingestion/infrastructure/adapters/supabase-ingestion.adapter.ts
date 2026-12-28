@@ -72,8 +72,33 @@ export class SupabaseIngestionAdapter implements ContentIngestionRepository {
       }
     }
 
-    // Insert questions + options (deduplicated by fingerprint)
+    // Preload active prompts in this module to block verbatim duplicates even with a new fingerprint.
+    const normalizePromptKey = (text: string): string =>
+      text
+        .normalize('NFD')
+        .replace(/\p{Diacritic}/gu, '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+    const { data: existingPromptsData } = await admin
+      .from('questions')
+      .select('prompt_markdown')
+      .eq('module_id', moduleId)
+      .eq('is_active', true);
+    const existingNormalizedPrompts = new Set(
+      ((existingPromptsData ?? []) as Array<{ prompt_markdown: string }>).map((row) =>
+        normalizePromptKey(row.prompt_markdown),
+      ),
+    );
+
+    // Insert questions + options (deduplicated by fingerprint and normalized prompt)
     for (const q of payload.questions ?? []) {
+      const promptKey = normalizePromptKey(q.promptMarkdown);
+      if (existingNormalizedPrompts.has(promptKey)) {
+        itemsSkipped += 1;
+        continue;
+      }
+
       const { data: existingQ } = await admin
         .from('questions')
         .select('id')
@@ -126,6 +151,7 @@ export class SupabaseIngestionAdapter implements ContentIngestionRepository {
           })),
         );
       }
+      existingNormalizedPrompts.add(promptKey);
       itemsCreated += 1;
     }
 
