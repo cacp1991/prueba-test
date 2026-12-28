@@ -25,18 +25,32 @@ export const generatedExpertModuleBatchSchema = z.object({
       title: z.string().min(4).max(200),
       contentType: z.enum(['text', 'table', 'prompt']).default('text'),
       bodyMarkdown: z.string().min(40).max(2_500),
-      sourceCitation: z.string().min(4).max(300).optional(),
+      sourceCitation: z
+        .string()
+        .min(4)
+        .max(300)
+        .nullish()
+        .transform((v) => v ?? undefined),
     })
-    .optional(),
+    .nullish()
+    .transform((v) => v ?? undefined),
   questions: z
     .array(
       z.object({
         competencyName: z.string().min(3).max(160),
         difficulty: z.enum(['low', 'medium', 'high']),
         promptMarkdown: z.string().min(15).max(1_000),
-        options: z.array(optionSchema).default([]),
+        options: z
+          .array(optionSchema)
+          .nullish()
+          .transform((v) => v ?? []),
         generalExplanation: z.string().min(15).max(1_200),
-        studyTip: z.string().min(8).max(500).optional(),
+        studyTip: z
+          .string()
+          .min(8)
+          .max(500)
+          .nullish()
+          .transform((v) => v ?? undefined),
       }),
     )
     .min(1)

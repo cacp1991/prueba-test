@@ -356,4 +356,75 @@ describe('AiGeneratorService', () => {
     expect(result.provider).toBe('groq');
     expect(result.questions).toHaveLength(1);
   });
+
+  it('sends reasoning_effort low for Groq gpt-oss models and retries without response_format on json_validate_failed', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: {
+              message: 'Failed to validate JSON.',
+              code: 'json_validate_failed',
+            },
+          }),
+          { status: 400 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { content: JSON.stringify(validPayload) } }],
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const service = new AiGeneratorService(
+      createConfig({
+        AI_PROVIDER_ORDER: 'groq',
+        GROQ_API_KEY: 'groq-key',
+        GROQ_MODEL: 'openai/gpt-oss-20b',
+      }),
+    );
+
+    const result = await service.generateCriticalReadingQuestions(samplePassage, 1);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const firstBody = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string) as Record<string, unknown>;
+    const secondBody = JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string) as Record<string, unknown>;
+    expect(firstBody['reasoning_effort']).toBe('low');
+    expect(firstBody['max_completion_tokens']).toBe(4096);
+    expect(firstBody['response_format']).toEqual({ type: 'json_object' });
+    expect(secondBody['response_format']).toBeUndefined();
+    expect(result.provider).toBe('groq');
+    expect(result.questions).toHaveLength(1);
+  });
+
+  it('retries a single configured Gemini model once on transient HTTP 503', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('high demand', { status: 503 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: JSON.stringify(validPayload) }] } }],
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const service = new AiGeneratorService(
+      createConfig({
+        GEMINI_API_KEY: 'gem-key',
+        GEMINI_MODEL: 'gemini-3.5-flash-lite',
+      }),
+    );
+
+    const result = await service.generateCriticalReadingQuestions(samplePassage, 1);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.provider).toBe('gemini');
+    expect(result.questions).toHaveLength(1);
+  });
 });

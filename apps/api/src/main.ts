@@ -13,9 +13,11 @@ async function bootstrap(): Promise<void> {
   configureApp(app);
 
   const configService = app.get(ConfigService<EnvConfig, true>);
-  const port = configService.get('API_PORT', { infer: true });
+  const port =
+    configService.get('PORT', { infer: true }) ??
+    configService.get('API_PORT', { infer: true });
 
-  await app.listen(port);
+  await app.listen(port, '0.0.0.0');
 }
 
 void bootstrap();
