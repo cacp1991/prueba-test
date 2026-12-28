@@ -2,8 +2,11 @@ import type { ImportQuestionDto, ImportStimulusDto } from '@app/shared';
 import { describe, expect, it } from 'vitest';
 import {
   buildAvoidHistoryPromptSection,
+  deduplicateHistoryContext,
   filterNovelQuestions,
   isLikelySpanishText,
+  isPromptTemplateRepeated,
+  isTitleRepeated,
   isTooSimilarToHistory,
 } from './question-similarity.util.js';
 
@@ -103,5 +106,81 @@ describe('question-similarity.util', () => {
     );
     expect(en).toContain('Do NOT repeat');
     expect(en).toContain('Previous reading');
+    expect(en).toContain('swapping city');
+  });
+
+  it('detects cloned charts/indicators with swapped cities, countries, dates, or periods', () => {
+    expect(
+      isTitleRepeated('Velocidad máxima diaria del viento en Cartagena (12-23 a 12-27)', [
+        'Velocidad máxima diaria del viento en Cali (12-20 a 12-24)',
+      ]),
+    ).toBe(true);
+
+    expect(
+      isTitleRepeated('PIB per cápita (USD corrientes) en México (2021–2025)', [
+        'PIB per cápita (USD corrientes) en Perú (2020–2024)',
+      ]),
+    ).toBe(true);
+
+    expect(
+      isTitleRepeated('Evolución mensual de la TRM en Colombia (COP/USD)', [
+        'Evolución trimestral de la TRM en Colombia (COP/USD)',
+      ]),
+    ).toBe(true);
+
+    expect(
+      isTitleRepeated('Análisis de latencia en microservicios universitarios', [
+        'Velocidad máxima diaria del viento en Cali (12-23 a 12-27)',
+      ]),
+    ).toBe(false);
+  });
+
+  it('detects coin/dice and deterministic table prompt clones across different values', () => {
+    expect(
+      isPromptTemplateRepeated(
+        'Al realizar 3 lanzamientos independientes de un dado equilibrado, se obtuvo el mismo resultado en todos ellos. ¿Cuál es la probabilidad de repetir ese resultado en el siguiente lanzamiento?',
+        [
+          'Al realizar 2 lanzamientos independientes de una moneda justa (cara), se obtuvo el mismo resultado en todos ellos. ¿Cuál es la probabilidad de repetir ese resultado en el siguiente lanzamiento?',
+        ],
+      ),
+    ).toBe(true);
+
+    expect(
+      isPromptTemplateRepeated(
+        'Para dimensionar capacidad en el siguiente periodo, ¿cuál es el promedio aritmético de Viento máximo en la tabla?',
+        [
+          'Para dimensionar capacidad en el siguiente periodo, ¿cuál es el promedio aritmético de Manufactura en la tabla?',
+        ],
+      ),
+    ).toBe(true);
+
+    expect(
+      isPromptTemplateRepeated(
+        'Un laboratorio evalúa la desviación estándar de tres sensores de humedad en invernaderos automatizados.',
+        [
+          'Para dimensionar capacidad en el siguiente periodo, ¿cuál es el promedio aritmético de Manufactura en la tabla?',
+        ],
+      ),
+    ).toBe(false);
+  });
+
+  it('deduplicates repeated structural signatures in history context while keeping unique entries', () => {
+    const deduped = deduplicateHistoryContext(
+      [
+        'Para dimensionar capacidad en el siguiente periodo, ¿cuál es el promedio aritmético de Viento máximo en la tabla?',
+        'Para dimensionar capacidad en el siguiente periodo, ¿cuál es el promedio aritmético de Manufactura en la tabla?',
+        '¿Qué estrategia reduce la latencia P95 en un clúster distribuido con caché Redis?',
+      ],
+      [
+        'Velocidad máxima diaria del viento en Cali (12-23 a 12-27)',
+        'Velocidad máxima diaria del viento en Cartagena (12-20 a 12-24)',
+        'Consumo energético en un centro de datos regional',
+      ],
+    );
+
+    expect(deduped.previousStimulusTitles).toHaveLength(2);
+    expect(deduped.previousPrompts).toHaveLength(2);
+    expect(deduped.previousStimulusTitles[0]).toContain('Cali');
+    expect(deduped.previousStimulusTitles[1]).toContain('centro de datos');
   });
 });
