@@ -470,7 +470,7 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
 
         // When only one Gemini model is configured, retry once on transient HTTP 503 overload.
         if (models.length === 1 && message.includes('HTTP 503')) {
-          const delayMs = process.env['NODE_ENV'] === 'test' ? 0 : 600;
+          const delayMs = process.env['NODE_ENV'] === 'test' ? 0 : 250;
           if (delayMs > 0) {
             await new Promise((resolve) => setTimeout(resolve, delayMs));
           }
@@ -497,7 +497,7 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
   }
 
   private getRequestTimeoutMs(): number {
-    return this.configService.get<number>('AI_REQUEST_TIMEOUT_MS') ?? 12_000;
+    return this.configService.get<number>('AI_REQUEST_TIMEOUT_MS') ?? 8_500;
   }
 
   private async callGeminiModel(
@@ -659,7 +659,9 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
           { role: 'user', content: userPrompt },
         ],
       }),
-      signal: AbortSignal.timeout(this.getRequestTimeoutMs()),
+      signal: AbortSignal.timeout(
+        this.configService.get<number>('AI_REQUEST_TIMEOUT_MS') ?? 10_000,
+      ),
     });
 
     if (!response.ok) {

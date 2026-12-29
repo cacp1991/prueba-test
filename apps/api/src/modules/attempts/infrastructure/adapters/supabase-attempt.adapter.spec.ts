@@ -44,6 +44,7 @@ function createHarness(params: {
   const questions = [...params.questions];
   const stimuli = [...params.stimuli];
   const insertedAttemptItems: Array<{ attempt_id: string; question_id: string }> = [];
+  const events: string[] = [];
   const modRow = {
     id: 'mod-1',
     slug: params.moduleSlug,
@@ -136,6 +137,7 @@ function createHarness(params: {
       limit: () => builder,
       insert: (payload: unknown) => {
         if (table === 'attempt_items' && Array.isArray(payload)) {
+          events.push('attempt_inserted');
           insertedAttemptItems.push(...(payload as Array<{ attempt_id: string; question_id: string }>));
         } else {
           insertedRows = payload;
@@ -174,6 +176,7 @@ function createHarness(params: {
 
   const syncPublicSource = vi.fn(
     (source: string, _mod: string, _count: number, _user: string, context?: GenerationContext) => {
+      events.push(`sync:${source}`);
       const added = params.onSync ? params.onSync(source, context) : [];
       questions.push(...added);
       return Promise.resolve({
@@ -199,7 +202,7 @@ function createHarness(params: {
     ingestionRepo,
   );
 
-  return { adapter, insertedAttemptItems, syncPublicSource, generateBatchForModule };
+  return { adapter, insertedAttemptItems, syncPublicSource, generateBatchForModule, events };
 }
 
 function makeQ(id: string, prompt: string, stimulusId: string | null = null): TestQuestionRow {
@@ -312,7 +315,7 @@ describe('SupabaseAttemptsAdapter (full-history anti-repetition)', () => {
     ];
 
     const capturedContexts: Array<GenerationContext | undefined> = [];
-    const { adapter, insertedAttemptItems, syncPublicSource } = createHarness({
+    const { adapter, insertedAttemptItems, syncPublicSource, events } = createHarness({
       moduleSlug: 'razonamiento-cuantitativo',
       defaultQuestionCount: 2,
       attempts,
@@ -329,6 +332,8 @@ describe('SupabaseAttemptsAdapter (full-history anti-repetition)', () => {
 
     await adapter.startRandomAttempt('user-1', 'razonamiento-cuantitativo', 2);
 
+    const beforeAttempt = events.slice(0, events.indexOf('attempt_inserted'));
+    expect(beforeAttempt).toEqual(['sync:ai_expert']);
     expect(syncPublicSource).toHaveBeenCalled();
     expect(syncPublicSource.mock.calls[0]?.[0]).toBe('ai_expert');
     expect(capturedContexts[0]?.previousStimulusTitles).toContain(
@@ -340,41 +345,68 @@ describe('SupabaseAttemptsAdapter (full-history anti-repetition)', () => {
     expect(insertedAttemptItems.map((i) => i.question_id).sort()).toEqual(['gen-1', 'gen-2']);
   });
 
-  it('stops synchronous generation early when ATTEMPT_SYNC_TIME_BUDGET_MS is exceeded and still creates the attempt', async () => {
+  it('uses Fast-Start without blocking synchronously when a new user already has unseen questions', async () => {
+    const stimuli: TestStimulusRow[] = [
+      {
+        id: 's-cali',
+        title: 'Velocidad máxima diaria del viento en Cali (12-23 a 12-27)',
+        content_type: 'table',
+        body_markdown: 't',
+        source_citation: null,
+        source_url: null,
+        license: null,
+      },
+      {
+        id: 's-ctg',
+        title: 'Velocidad máxima diaria del viento en Cartagena (12-23 a 12-27)',
+        content_type: 'table',
+        body_markdown: 't',
+        source_citation: null,
+        source_url: null,
+        license: null,
+      },
+    ];
+    const questions = [
+      makeQ('u-1', 'Analiza el viento registrado en Cali durante la última semana.', 's-cali'),
+      makeQ('u-2', 'Analiza el viento registrado en Cartagena durante la última semana.', 's-ctg'),
+      makeQ('u-3', 'Calcula la eficiencia de una turbina hidráulica en una planta de ingeniería.'),
+    ];
+
+    const { adapter, insertedAttemptItems, events } = createHarness({
+      moduleSlug: 'razonamiento-cuantitativo',
+      defaultQuestionCount: 2,
+      attempts: [],
+      questions,
+      stimuli,
+    });
+
+    await adapter.startRandomAttempt('brand-new-user', 'razonamiento-cuantitativo', 2);
+
+    const beforeAttempt = events.slice(0, events.indexOf('attempt_inserted'));
+    expect(beforeAttempt).toEqual([]);
+    expect(insertedAttemptItems).toHaveLength(2);
+  });
+
+  it('calls only ai_expert synchronously when unseen bank is exhausted and never blocks on slow external APIs', async () => {
     const questions = [
       makeQ('existing-1', 'Calcula el área total de un tanque cilíndrico industrial de almacenamiento.'),
     ];
-    const nowSpy = vi.spyOn(Date, 'now');
-    let clock = 1_000;
-    nowSpy.mockImplementation(() => clock);
 
-    const { adapter, insertedAttemptItems, syncPublicSource } = createHarness({
+    const { adapter, insertedAttemptItems, events } = createHarness({
       moduleSlug: 'razonamiento-cuantitativo',
       defaultQuestionCount: 5,
       attempts: [],
       questions,
       stimuli: [],
-      syncTimeBudgetMs: 1_000,
-      onSync: () => {
-        // Simula una primera fuente lenta que consume todo el presupuesto síncrono.
-        clock += 1_500;
-        return [
-          makeQ('gen-slow-1', 'Determina el factor de potencia de una subestación eléctrica industrial.'),
-        ];
-      },
+      onSync: () => [
+        makeQ('gen-fast-1', 'Determina el factor de potencia de una subestación eléctrica industrial.'),
+      ],
     });
 
-    try {
-      await adapter.startRandomAttempt('user-1', 'razonamiento-cuantitativo', 5);
-    } finally {
-      nowSpy.mockRestore();
-    }
+    await adapter.startRandomAttempt('user-1', 'razonamiento-cuantitativo', 5);
 
-    // Solo debe ejecutar la primera llamada síncrona y no encadenar las 3 fuentes restantes ni ronda 2.
-    const syncCalls = syncPublicSource.mock.calls;
-    expect(syncCalls[0]?.[0]).toBe('ai_expert');
-    // Si además se disparó la reposición en segundo plano, no debe haber bloqueado con fuentes síncronas extra.
+    const beforeAttempt = events.slice(0, events.indexOf('attempt_inserted'));
+    expect(beforeAttempt).toEqual(['sync:ai_expert']);
     expect(insertedAttemptItems.length).toBeGreaterThanOrEqual(2);
-    expect(syncCalls.length).toBeLessThanOrEqual(3);
   });
 });

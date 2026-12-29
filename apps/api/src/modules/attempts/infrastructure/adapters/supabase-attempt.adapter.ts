@@ -147,6 +147,8 @@ interface ResourceRow {
 }
 
 const OPTION_LABELS = ['A', 'B', 'C', 'D', 'E', 'F'];
+/** Presupuesto máximo para la generación síncrona cuando el banco inédito está agotado. */
+const SYNC_GENERATION_TIMEOUT_MS = 9_000;
 
 @Injectable()
 export class SupabaseAttemptsAdapter implements AttemptsRepository {
@@ -236,6 +238,7 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
         stimulusTitle: q.stimulus_id ? (titles.get(q.stimulus_id) ?? null) : null,
       }));
 
+    let unseenByIdCount = candidateRows.filter((q) => !seenQuestionIds.has(q.id)).length;
     let trulyFreshCount = this.countFreshUnique(
       toRandomizable(candidateRows, titleByStimulusId),
       seenQuestionIds,
@@ -244,126 +247,76 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
 
     const preferredSources = this.getPreferredSourcesForModule(mod.slug);
 
-    // 3. Si el banco no tiene suficientes preguntas REALMENTE nuevas (no vistas y sin clonar
-    //    plantillas, ciudades, países ni monedas previas), genera síncronamente con un
-    //    presupuesto máximo de tiempo ANTES de crear el intento.
-    if (autoReplenishEnabled && trulyFreshCount < targetDesiredCount) {
-      const syncTimeBudgetMs =
-        this.configService.get<number>('ATTEMPT_SYNC_TIME_BUDGET_MS') ?? 15_000;
-      const syncStartedAt = Date.now();
-      const isBudgetExhausted = () => Date.now() - syncStartedAt >= syncTimeBudgetMs;
+    // 3. Fast-Start (1–3 s): si ya hay suficientes preguntas NO vistas por ID en el banco,
+    //    no se bloquea la creación del examen con llamadas a IA ni APIs externas lentas.
+    //    Solo cuando el usuario agotó las preguntas no vistas por ID se ejecuta 1 ronda
+    //    síncrona rápida de `ai_expert` con presupuesto estricto <= 9 s.
+    if (autoReplenishEnabled && unseenByIdCount < targetDesiredCount) {
+      let createdSync = 0;
 
-      let avoidContext: GenerationContext = {
-        previousPrompts: [...generationContext.previousPrompts],
-        previousStimulusTitles: [...generationContext.previousStimulusTitles],
-      };
-      const maxSyncRounds = mod.supports_essay ? 1 : 2;
-
-      for (let round = 0; round < maxSyncRounds; round += 1) {
-        if (isBudgetExhausted()) {
-          this.logger.warn(
-            `Sync fresh-generation budget (${syncTimeBudgetMs}ms) reached for ${mod.slug} before round ${round + 1}; delegating remainder to background replenish.`,
-          );
-          break;
-        }
-        const deficit = targetDesiredCount - trulyFreshCount;
-        if (deficit <= 0) break;
-
-        let createdInRound = 0;
-        const countToRequest = mod.supports_essay ? 1 : Math.min(Math.max(deficit, 3), 5);
-
-        for (const source of preferredSources) {
-          if (isBudgetExhausted()) {
-            this.logger.warn(
-              `Sync fresh-generation budget (${syncTimeBudgetMs}ms) reached for ${mod.slug} before source ${source}; continuing attempt creation.`,
-            );
-            break;
-          }
-          if (source === 'ai_expert' && !this.aiGenerator.isConfigured()) {
-            continue;
-          }
-          try {
-            const result = await this.ingestionRepo.syncPublicSource(
-              source,
-              mod.slug,
-              countToRequest,
-              userId,
-              avoidContext,
-            );
-            if (result.itemsCreated > 0) {
-              createdInRound += result.itemsCreated;
-              const prevIds = new Set(candidateRows.map((r) => r.id));
-              const refreshed = await this.loadActiveCandidatesWithTitles(mod.id);
-              candidateRows = refreshed.rows;
-              titleByStimulusId = refreshed.titleByStimulusId;
-
-              const newPrompts: string[] = [];
-              const newTitles: string[] = [];
-              for (const row of candidateRows) {
-                if (prevIds.has(row.id)) continue;
-                if (row.prompt_markdown) newPrompts.push(sanitizeDisplayText(row.prompt_markdown));
-                const stimTitle = row.stimulus_id ? titleByStimulusId.get(row.stimulus_id) : undefined;
-                if (stimTitle) newTitles.push(sanitizeDisplayText(stimTitle));
-              }
-              avoidContext = deduplicateHistoryContext(
-                [...newPrompts, ...avoidContext.previousPrompts],
-                [...newTitles, ...avoidContext.previousStimulusTitles],
-              );
-
-              trulyFreshCount = this.countFreshUnique(
-                toRandomizable(candidateRows, titleByStimulusId),
-                seenQuestionIds,
-                generationContext,
-              );
-              if (trulyFreshCount >= targetDesiredCount) break;
-              if (Date.now() - syncStartedAt >= Math.floor(syncTimeBudgetMs * 0.6)) {
-                break;
-              }
-            }
-          } catch (err) {
-            this.logger.warn(
-              `Sync fresh-generation via ${source} failed for ${mod.slug}: ${err instanceof Error ? err.message : String(err)}`,
-            );
-          }
-        }
-
-        // Respaldo paramétrico filtrado SOLO si IA y fuentes abiertas no crearon ítems nuevos en esta ronda.
-        if (createdInRound === 0 && this.parametricGenerator.supports(mod.slug)) {
-          const fallbackBatch = this.parametricGenerator.generateBatchForModule(
+      if (this.aiGenerator.isConfigured()) {
+        const countToRequest = mod.supports_essay
+          ? 1
+          : Math.min(Math.max(targetDesiredCount - unseenByIdCount, 3), 5);
+        const result = await this.runWithTimeout(
+          this.ingestionRepo.syncPublicSource(
+            'ai_expert',
             mod.slug,
-            Math.min(Math.max(deficit, 3), 8),
-          );
-          const filteredFallback = filterNovelQuestions(
-            fallbackBatch.questions,
-            fallbackBatch.stimuli,
-            avoidContext,
-          );
-          if (filteredFallback.questions.length > 0) {
-            const imported = await this.ingestionRepo.importPayload(
-              {
-                moduleSlug: mod.slug,
-                stimuli: filteredFallback.stimuli,
-                questions: filteredFallback.questions,
-              },
-              'parametric',
-              userId,
-            );
-            if (imported.itemsCreated > 0) {
-              createdInRound += imported.itemsCreated;
-              const refreshed = await this.loadActiveCandidatesWithTitles(mod.id);
-              candidateRows = refreshed.rows;
-              titleByStimulusId = refreshed.titleByStimulusId;
-              trulyFreshCount = this.countFreshUnique(
-                toRandomizable(candidateRows, titleByStimulusId),
-                seenQuestionIds,
-                generationContext,
-              );
-            }
-          }
-        }
+            countToRequest,
+            userId,
+            generationContext,
+          ),
+          SYNC_GENERATION_TIMEOUT_MS,
+          `ai_expert (${mod.slug})`,
+        );
 
-        if (createdInRound === 0) {
-          break;
+        if (result && result.itemsCreated > 0) {
+          createdSync += result.itemsCreated;
+          const refreshed = await this.loadActiveCandidatesWithTitles(mod.id);
+          candidateRows = refreshed.rows;
+          titleByStimulusId = refreshed.titleByStimulusId;
+          unseenByIdCount = candidateRows.filter((q) => !seenQuestionIds.has(q.id)).length;
+          trulyFreshCount = this.countFreshUnique(
+            toRandomizable(candidateRows, titleByStimulusId),
+            seenQuestionIds,
+            generationContext,
+          );
+        }
+      }
+
+      // Respaldo paramétrico instantáneo (0 ms de red) si `ai_expert` falló, agotó tiempo o no está configurado.
+      if (createdSync === 0 && this.parametricGenerator.supports(mod.slug)) {
+        const deficit = Math.max(0, targetDesiredCount - unseenByIdCount);
+        const fallbackBatch = this.parametricGenerator.generateBatchForModule(
+          mod.slug,
+          Math.min(Math.max(deficit, 3), 8),
+        );
+        const filteredFallback = filterNovelQuestions(
+          fallbackBatch.questions,
+          fallbackBatch.stimuli,
+          generationContext,
+        );
+        if (filteredFallback.questions.length > 0) {
+          const imported = await this.ingestionRepo.importPayload(
+            {
+              moduleSlug: mod.slug,
+              stimuli: filteredFallback.stimuli,
+              questions: filteredFallback.questions,
+            },
+            'parametric',
+            userId,
+          );
+          if (imported.itemsCreated > 0) {
+            const refreshed = await this.loadActiveCandidatesWithTitles(mod.id);
+            candidateRows = refreshed.rows;
+            titleByStimulusId = refreshed.titleByStimulusId;
+            unseenByIdCount = candidateRows.filter((q) => !seenQuestionIds.has(q.id)).length;
+            trulyFreshCount = this.countFreshUnique(
+              toRandomizable(candidateRows, titleByStimulusId),
+              seenQuestionIds,
+              generationContext,
+            );
+          }
         }
       }
     }
@@ -435,8 +388,12 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
     if (itemsErr) throw new Error(itemsErr.message);
 
     // 4. Si el colchón de preguntas inéditas para el PRÓXIMO intento queda corto,
-    //    repone en segundo plano excluyendo también lo recién servido en este intento.
-    if (autoReplenishEnabled && trulyFreshCount - selected.length < targetCount) {
+    //    repone en segundo plano (incluyendo fuentes externas lentas) excluyendo lo recién servido.
+    if (
+      autoReplenishEnabled &&
+      (trulyFreshCount - selected.length < targetCount ||
+        unseenByIdCount - selected.length < targetCount)
+    ) {
       const selectedIdSet = new Set(selected.map((s) => s.questionId));
       const servedPrompts: string[] = [];
       const servedTitles: string[] = [];
@@ -450,14 +407,7 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
         [...servedPrompts, ...generationContext.previousPrompts],
         [...servedTitles, ...generationContext.previousStimulusTitles],
       );
-      const maxSourcesToSync = trulyFreshCount < targetDesiredCount ? 2 : 1;
-      this.scheduleBackgroundReplenish(
-        mod.slug,
-        preferredSources,
-        maxSourcesToSync,
-        userId,
-        nextAttemptContext,
-      );
+      this.scheduleBackgroundReplenish(mod.slug, preferredSources, 2, userId, nextAttemptContext);
     }
 
     return this.buildSessionDto(attempt, mod);
@@ -838,18 +788,40 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
     };
   }
 
-  /** Selecciona las fuentes prioritarias actualizadas según cada uno de los 9 módulos activos. */
+  private async runWithTimeout<T>(
+    promise: Promise<T>,
+    timeoutMs: number,
+    label: string,
+  ): Promise<T | null> {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const timeoutPromise = new Promise<null>((resolve) => {
+        timer = setTimeout(() => {
+          this.logger.warn(`Sync generation timed out after ${timeoutMs}ms for ${label}`);
+          resolve(null);
+        }, timeoutMs);
+      });
+      return await Promise.race([promise, timeoutPromise]);
+    } catch (err) {
+      this.logger.warn(
+        `Sync generation failed for ${label}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Selecciona fuentes priorizando las de menor latencia para reposición en segundo plano;
+   * las fuentes externas más lentas (`openalex`, `gutendex`, `worldbank`) quedan siempre al final.
+   */
   private getPreferredSourcesForModule(moduleSlug: string): PublicSourceName[] {
     if (moduleSlug === 'lectura-critica') {
-      const openPair: PublicSourceName[] =
-        Math.random() < 0.5 ? ['openalex', 'gutendex'] : ['gutendex', 'openalex'];
-      return ['ai_expert', ...openPair];
+      return ['ai_expert', 'openalex', 'gutendex'];
     }
     if (moduleSlug === 'razonamiento-cuantitativo') {
-      const rcOpenSources: PublicSourceName[] = ['openmeteo', 'worldbank', 'datosgov'].sort(
-        () => Math.random() - 0.5,
-      ) as PublicSourceName[];
-      return ['ai_expert', ...rcOpenSources];
+      return ['ai_expert', 'openmeteo', 'datosgov', 'worldbank'];
     }
     if (moduleSlug === 'ingles') {
       return ['ai_expert', 'datamuse'];
