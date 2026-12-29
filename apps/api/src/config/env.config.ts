@@ -24,9 +24,15 @@ const envSchema = z.object({
   SUPABASE_ANON_KEY: optionalString,
   SUPABASE_SERVICE_ROLE_KEY: optionalString,
   GEMINI_API_KEY: optionalString,
-  GEMINI_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).default('gemini-3.5-flash-lite')),
+  GEMINI_MODEL: z.preprocess(
+    emptyToUndefined,
+    z.string().min(1).default('gemini-3.5-flash-lite,gemini-3.8-flash'),
+  ),
   GROQ_API_KEY: optionalString,
-  GROQ_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).default('openai/gpt-oss-120b')),
+  GROQ_MODEL: z.preprocess(
+    emptyToUndefined,
+    z.string().min(1).default('qwen/qwen3.8-27b,openai/gpt-oss-120b,openai/gpt-oss-20b'),
+  ),
   OPENROUTER_API_KEY: optionalString,
   OPENROUTER_MODEL: z.preprocess(
     emptyToUndefined,
@@ -37,8 +43,8 @@ const envSchema = z.object({
     emptyToUndefined,
     z.string().min(1).default('gemini,groq,openrouter'),
   ),
-  AI_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(12_000),
-  ATTEMPT_SYNC_TIME_BUDGET_MS: z.coerce.number().int().positive().default(15_000),
+  AI_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(8_500),
+  ATTEMPT_SYNC_TIME_BUDGET_MS: z.coerce.number().int().positive().default(9_000),
   OPENALEX_API_KEY: optionalString,
   OPENALEX_EMAIL: optionalEmail,
   GUTENDEX_BASE_URL: z.preprocess(

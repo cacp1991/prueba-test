@@ -255,6 +255,9 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
       let createdSync = 0;
 
       if (this.aiGenerator.isConfigured()) {
+        const syncTimeoutMs =
+          this.configService.get<number>('ATTEMPT_SYNC_TIME_BUDGET_MS') ??
+          SYNC_GENERATION_TIMEOUT_MS;
         const countToRequest = mod.supports_essay
           ? 1
           : Math.min(Math.max(targetDesiredCount - unseenByIdCount, 3), 5);
@@ -266,7 +269,7 @@ export class SupabaseAttemptsAdapter implements AttemptsRepository {
             userId,
             generationContext,
           ),
-          SYNC_GENERATION_TIMEOUT_MS,
+          syncTimeoutMs,
           `ai_expert (${mod.slug})`,
         );
 

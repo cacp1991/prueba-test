@@ -540,7 +540,7 @@ export class AiGeneratorService implements AiQuestionGeneratorPort {
     systemPrompt: string,
     userPrompt: string,
   ): Promise<string> {
-    const models = this.resolveModels('GROQ_MODEL', 'openai/gpt-oss-120b');
+    const models = this.resolveModels('GROQ_MODEL', 'qwen/qwen3.8-27b');
     const errors: string[] = [];
 
     for (let i = 0; i < models.length; i++) {
