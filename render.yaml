@@ -24,7 +24,7 @@ services:
       - key: GROQ_API_KEY
         sync: false
       - key: GROQ_MODEL
-        value: openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b
+        value: qwen/qwen3.8-27b,openai/gpt-oss-120b,openai/gpt-oss-20b
       - key: OPENROUTER_API_KEY
         sync: false
       - key: OPENROUTER_MODEL
@@ -32,9 +32,9 @@ services:
       - key: AI_PROVIDER_ORDER
         value: gemini,groq,openrouter
       - key: AI_REQUEST_TIMEOUT_MS
-        value: 12000
+        value: 8500
       - key: ATTEMPT_SYNC_TIME_BUDGET_MS
-        value: 15000
+        value: 9000
       - key: GUTENDEX_TIMEOUT_MS
         value: 6000
       - key: GUTENDEX_MAX_RETRIES
